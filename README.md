@@ -7,8 +7,10 @@ to drive it. Companion of the LTE and audio repositories (asteroid-sawfish-lte,
 [asteroid-sawfish-audio](https://github.com/monperrus/asteroid-sawfish-audio)).
 
 GPS works: outdoors the watch gets fixes at 1 Hz with GPS and GLONASS, a few
-seconds after start when it was used recently, about 30 s after its orbit data
-expired or was cleared (warm or cold start alike).
+seconds after start when it was used recently, about 30 s or (under a weaker
+sky) minutes after its orbit data expired or was cleared, and about 5 s in
+that case too when the watch injects public broadcast ephemeris fetched over
+its network.
 
 ## The receiver
 
@@ -59,7 +61,7 @@ gps-smoketest / app (libhybris)  ──►  gps.default.so (u-blox HAL)
 | AssistNow Predictive Orbits | Gen9/Gen10 receivers only |
 | SUPL | the HAL exposes no AGPS interface |
 | **AssistNow Autonomous** | works: the receiver predicts orbits from ephemeris it received earlier, no network |
-| **Public broadcast ephemeris, injected** | the watch fetches IGS broadcast ephemeris over its network (`tools/brdc-fetch.py`), encodes it as `MGA-GPS-EPH` with time and last position (`tools/mga-eph.py`) and sends it through `shd`: the receiver accepts every record (MGA-ACK code 0). Effect on TTFF: pre-registered series pending ([prereg/2026-11-29-ephemeris-injection.md](prereg/2026-11-29-ephemeris-injection.md)) |
+| **Public broadcast ephemeris, injected** | the watch fetches IGS broadcast ephemeris over its network (`tools/brdc-fetch.py`), encodes it as `MGA-GPS-EPH` with time and last position (`tools/mga-eph.py`) and sends it through `shd`: the receiver accepts every record (MGA-ACK code 0). **Works**: cold start median 6.0 s instead of 155 s (see below) |
 
 `AGNSS_STRATEGY` in `/system/etc/u-blox.conf` (from its comments): 0 none,
 1 Autonomous, 2 Offline, 3 Online, 4 Autonomous and Online, 5 Offline and
@@ -94,6 +96,30 @@ tethered to a phone):
 These runs held no wakelock and timed on `CLOCK_MONOTONIC`, which stops
 during a suspend. Whether the watch suspended during them is unknown (the
 kernel log no longer covers them), so the cold values may be too short.
+
+### Does injecting public broadcast ephemeris shorten a start? Yes, by minutes
+
+Pre-registered series ([prereg/2026-11-29-ephemeris-injection.md](prereg/2026-11-29-ephemeris-injection.md),
+`tools/inject-series.sh`), 2026-11-29 12:14-12:34 CET, watch set down outdoors,
+cold resets (everything cleared) alternating with and without injection; no
+suspend during it (kernel log). The sky was weaker than in the morning (the
+lead-in cold run, not counted, took 165.5 s; the morning's cold runs 28 to
+35 s). Data: [data/2026-11-29-ephemeris-injection.csv](data/2026-11-29-ephemeris-injection.csv).
+
+| Condition | TTFF median | min | max | runs (in order) |
+|---|---|---|---|---|
+| cold, ephemeris injected | 6.0 s | 4.4 s | 24.7 s | 4.4, 5.0, 6.0, 24.7, 20.5 |
+| cold, nothing injected | 155.1 s | 82.1 s | 240 s (2 timeouts) | 155.1, 82.1, 149.0, 240, 240 |
+
+- Injection faster in 5 of 5 pairs (sign test, one-sided p = 0.031).
+- Decision rule (median with injection at least 10 s below without, no
+  timeout with injection): met, so injection becomes the default of
+  `gps-nmea-daemon`.
+- Predictions: "with injection below 10 s" held (6.0 s); "without, 25 to
+  40 s" failed (155.1 s): the weaker sky made plain starts far slower, which
+  the injection mostly removed.
+- The injection itself (fetch excluded, done before the HAL starts; 35 frames
+  through `shd`) is part of the measured time.
 
 ### Does AssistNow Autonomous shorten a warm start? Not reliably
 
@@ -162,3 +188,5 @@ NMEA and UBX captures contain the watch's position: keep them out of git
   version polls from outside the HAL, first cold-start TTFF.
 - 2026-11-29: pre-registered AssistNow Autonomous series: no reliable gain
   on warm starts; the default stays as shipped.
+- 2026-11-29: public broadcast ephemeris injected through `shd`; pre-registered
+  series: cold start median 6.0 s instead of 155.1 s.
