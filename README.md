@@ -7,7 +7,8 @@ to drive it. Companion of the LTE and audio repositories (asteroid-sawfish-lte,
 [asteroid-sawfish-audio](https://github.com/monperrus/asteroid-sawfish-audio)).
 
 GPS works: outdoors the watch gets fixes at 1 Hz with GPS and GLONASS, a few
-seconds after start when it was used recently, 30 to 50 s from a cold start.
+seconds after start when it was used recently, about 30 s after its orbit data
+expired or was cleared (warm or cold start alike).
 
 ## The receiver
 
@@ -93,12 +94,32 @@ These runs held no wakelock and timed on `CLOCK_MONOTONIC`, which stops
 during a suspend. Whether the watch suspended during them is unknown (the
 kernel log no longer covers them), so the cold values may be too short.
 
-The pre-registered series (warm with Autonomous on and off, cold;
-[prereg/2026-11-29-aop-warm-ttff.md](prereg/2026-11-29-aop-warm-ttff.md),
-`tools/aop-series.sh`) has not completed yet: its first attempt, without a
-wakelock, froze in the warm-up when the watch suspended outdoors; in the
-second, no session reached a fix before its reset (see the pre-registration's
-deviations).
+### Does AssistNow Autonomous shorten a warm start? Not reliably
+
+Pre-registered series ([prereg/2026-11-29-aop-warm-ttff.md](prereg/2026-11-29-aop-warm-ttff.md),
+`tools/aop-series.sh`), 2026-11-29 11:33-11:41 CET, watch set down outdoors,
+21 min warm-up with Autonomous on, then 5 rotations; no suspend during it
+(kernel log), every run fixed. Data: [data/2026-11-29-aop-warm-ttff.csv](data/2026-11-29-aop-warm-ttff.csv).
+
+| Condition | TTFF median | min | max | runs (in order) |
+|---|---|---|---|---|
+| warm, Autonomous on | 28.0 s | 1.5 s | 31.0 s | 1.5, 28.0, 2.0, 30.0, 31.0 |
+| warm, Autonomous off | 27.1 s | 21.1 s | 32.0 s | 21.1, 27.1, 21.8, 32.0, 30.1 |
+| cold (everything cleared) | 28.0 s | 27.9 s | 34.8 s | 27.9, 28.0, 34.8, 34.0, 27.9 |
+
+- Pairs with on faster than off: 3 of 5 (sign test, one-sided p = 0.5).
+- Decision rule (on at least 5 s below off, no timeout): not met, so the
+  default stays as shipped (`AGNSS_STRATEGY 5`, Autonomous untouched).
+- Predictions: "on at least 5 s below off" failed; "cold above both warm
+  conditions" failed too (cold 28.0 s, equal to warm-on, 0.9 s above warm-off).
+- Not pre-registered, to be tested: Autonomous on gave either a near-instant
+  fix (1.5 s, 2.0 s) or no gain (28-31 s), never in between. With strong
+  signals, a start without valid orbit data, warm or cold, costs about 30 s,
+  the time to receive a satellite's ephemeris, so keeping almanac, time and
+  position (warm) bought nothing over cold here.
+
+Two earlier attempts produced no data (the watch suspended; then no fix
+before the resets): see the pre-registration's deviations.
 
 ## Tools
 
@@ -123,3 +144,5 @@ NMEA and UBX captures contain the watch's position: keep them out of git
 - 2026-11-29: the receiver located behind the sensor hub, `shd`'s command
   record decoded (the payload length field at offset 144), cold resets and
   version polls from outside the HAL, first cold-start TTFF.
+- 2026-11-29: pre-registered AssistNow Autonomous series: no reliable gain
+  on warm starts; the default stays as shipped.

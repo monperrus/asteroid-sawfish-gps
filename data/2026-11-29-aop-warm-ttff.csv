@@ -1,0 +1,16 @@
+utc,reset,strategy,aop,result,ttff_s,used,hdop
+2026-11-29T10:33:37Z,warm,stock,on,fix,1.5,4,3.20
+2026-11-29T10:34:01Z,warm,stock,off,fix,21.1,5,3.26
+2026-11-29T10:34:31Z,cold,stock,on,fix,27.9,3,6.47
+2026-11-29T10:35:02Z,warm,stock,on,fix,28.0,4,4.12
+2026-11-29T10:35:31Z,warm,stock,off,fix,27.1,5,3.18
+2026-11-29T10:36:01Z,cold,stock,on,fix,28.0,4,4.06
+2026-11-29T10:36:06Z,warm,stock,on,fix,2.0,4,4.06
+2026-11-29T10:36:31Z,warm,stock,off,fix,21.8,4,4.03
+2026-11-29T10:37:08Z,cold,stock,on,fix,34.8,3,16.61
+2026-11-29T10:37:46Z,warm,stock,on,fix,30.0,5,5.89
+2026-11-29T10:38:20Z,warm,stock,off,fix,32.0,6,3.42
+2026-11-29T10:38:56Z,cold,stock,on,fix,34.0,6,3.10
+2026-11-29T10:39:29Z,warm,stock,on,fix,31.0,5,3.46
+2026-11-29T10:40:01Z,warm,stock,off,fix,30.1,5,3.47
+2026-11-29T10:40:31Z,cold,stock,on,fix,27.9,6,2.01
