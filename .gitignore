@@ -5,3 +5,4 @@ __pycache__/
 *.journal
 captures/
 .venv/
+tools/flp-probe

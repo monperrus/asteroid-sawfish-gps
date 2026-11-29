@@ -48,6 +48,20 @@ gps-smoketest / app (libhybris)  ──►  gps.default.so (u-blox HAL)
   (how it was found: [sawfish-shd](https://github.com/monperrus/sawfish-shd)).
   Any root process can send them, which is how this repository resets the
   receiver and polls it.
+- Every NMEA sentence reaches the HAL's client 1.08 s after the time stamped
+  in it (constant over 39 fixes, 2026-11-29): the path through the hub and
+  `shd`. A hot start's first fix arrives 1.1 s after the HAL starts, so its
+  stamp is within about 0.1 s of the start, consistent with the receiver
+  keeping its solution running between HAL sessions.
+- With the screen off the watch suspends within seconds, and a HAL session
+  then delivers nothing until the next wake-up: anything that records
+  positions must hold a wakelock (`/sys/power/wake_lock`).
+- `gps-nmea-daemon` (watch repository, `app-gps-test/`) injects public
+  broadcast ephemeris at each HAL start by default (see Assistance), and logs
+  every start to `~/.local/share/gps-face/starts.csv`:
+  `utc_start,idle_s,inject,ttff_s,used`, no positions.
+- The vendor image also has a fused-location HAL, `flp.default.so`, which
+  batches fixes in the sensor hub: see [Batched location](#batched-location-flp).
 - The HAL's `delete_aiding_data` does nothing to the receiver; use
   `tools/shd-ubx.py reset cold` instead. The kernel's MCU GPIO driver
   (`/proc/mcu/gpio_senser_power`, `gpio_mcu_reset`, `gpio_mcu_boot0`; GPIOs
@@ -62,6 +76,10 @@ gps-smoketest / app (libhybris)  ──►  gps.default.so (u-blox HAL)
 | SUPL | the HAL exposes no AGPS interface |
 | **AssistNow Autonomous** | works: the receiver predicts orbits from ephemeris it received earlier, no network |
 | **Public broadcast ephemeris, injected** | the watch fetches IGS broadcast ephemeris over its network (`tools/brdc-fetch.py`), encodes it as `MGA-GPS-EPH` with time and last position (`tools/mga-eph.py`) and sends it through `shd`: the receiver accepts every record (MGA-ACK code 0). **Works**: cold start median 6.0 s instead of 155 s (see below) |
+
+Injected ephemeris survives a warm reset (`CFG-RST` navBbrMask 0x0001) and is
+cleared by a cold one (0xFFFF): after an injection, plain warm runs fixed in
+1.9 to 2.7 s instead of 21 to 32 s.
 
 `AGNSS_STRATEGY` in `/system/etc/u-blox.conf` (from its comments): 0 none,
 1 Autonomous, 2 Offline, 3 Online, 4 Autonomous and Online, 5 Offline and
@@ -96,6 +114,12 @@ tethered to a phone):
 These runs held no wakelock and timed on `CLOCK_MONOTONIC`, which stops
 during a suspend. Whether the watch suspended during them is unknown (the
 kernel log no longer covers them), so the cold values may be too short.
+
+Hot starts through `gps-nmea-daemon`, 20 to 70 s after the previous session,
+alternating with and without injection (2026-11-29 12:51-12:57, outdoors):
+1.0 to 1.1 s in all 8, 12 satellites. Injection does not slow a hot start; the
+fix usually comes before the injection's turn (2 s after the start), which is
+then skipped.
 
 ### Does injecting public broadcast ephemeris shorten a start? Yes, by minutes
 
@@ -148,6 +172,39 @@ Pre-registered series ([prereg/2026-11-29-aop-warm-ttff.md](prereg/2026-11-29-ao
 Two earlier attempts produced no data (the watch suspended; then no fix
 before the resets): see the pre-registration's deviations.
 
+## Power
+
+What a GPS session costs on the current idle floor (about 3 mA screen-off
+idle, watch repository `battery-tests.md`) is not measured yet;
+`tools/gps-power.sh` is the instrument: legs of awake without GPS (wakelock
+held, as a recording app must) and awake with `gps-nmea-daemon` tracking,
+coulomb counter and mean `current_now` per leg, off USB and screen off.
+
+Earlier numbers, on a floor of about 60 mA that has since been fixed
+(watch repository `battery-tests.md`, runs 5, 7 and 8): the always-on
+receiver and HAL reader about 7 to 10 mA; a recorded run with GPS, heart rate
+and the screen on 104 mA mean, about 16 mA above the screen on alone.
+
+## Batched location (FLP)
+
+`/system/lib/hw/flp.default.so` is u-blox's fused-location HAL ("u-blox
+FusedLocation(GNSS) library"), module id `flp`, with the standard Android
+interface (`init`, `get_batch_size`, `start_batching`,
+`update_batching_options`, `stop_batching`, `get_batched_location`,
+`flush_batched_locations`, `inject_location`). From its strings: GNSS is the
+only source it accepts, the shortest period is 1 s, it batches through the
+sensor hub (`CGpsSHD::setBatch`, `sensorhub_sensor_setbatch`) and sets wake
+alarms itself (`wakealarm_event`). `gps.default.so` hands the receiver over to
+it and back (`CUbxGpsState::startFlpProc` / `stopFlpProc`), so it must not
+run alongside `gps-nmea-daemon`. `shd` has a `shdflpdata` socket for it.
+
+Whether the hub really collects fixes while the application processor sleeps
+is not tried yet. `tools/flp-probe.c` drives the HAL through libhybris:
+`info` (capabilities, batch size) and `batch PERIOD_S SECONDS
+[--wakeup-on-full]`, which starts batching, holds no wakelock, sleeps on
+`CLOCK_BOOTTIME`, then collects the batch and prints each fix's own
+timestamp, age and accuracy, never its coordinates.
+
 ## Tools
 
 All run on the watch as root, except `decode-shd-capture.py` (host, needs
@@ -162,12 +219,10 @@ needs `python3-core`.
 | `tools/mga-eph.py` | RINEX broadcast ephemeris to `MGA-INI-TIME-UTC`, `MGA-INI-POS-LLH`, `MGA-GPS-EPH` frames, one hex line each |
 | `tools/aop-series.sh` | the pre-registered AssistNow Autonomous series: warm-up, then 15 `ttff.py` runs |
 | `tools/inject-series.sh` | the pre-registered injection series: one lead-in cold run, then 5 pairs of `cold --inject` / `cold` |
+| `tools/gps-power.sh` | the power legs: awake, GPS, awake, GPS (20 min each by default), CSV per leg |
+| `tools/flp-probe.c` | drive the vendor FLP HAL: `info`, `batch PERIOD_S SECONDS`; build with `arm-linux-gnueabihf-gcc -O2 -march=armv7-a -mfpu=neon -mfloat-abi=hard -pthread -o flp-probe flp-probe.c -ldl` |
 | `tools/shd-proxy.py` | log the traffic on one of `shd`'s sockets for N seconds (moves the socket aside and restores it) |
 | `tools/decode-shd-capture.py` | decode such a capture with pyubx2; positions are never printed |
-
-Injected ephemeris survives a warm reset (`CFG-RST` navBbrMask 0x0001) and is
-cleared by a cold one (0xFFFF): after an injection, plain warm runs fixed in
-1.9 to 2.7 s instead of 21 to 32 s.
 
 Host tests (`tests/`, pytest) check the encoder against pyubx2's decoder on an
 excerpt of public broadcast data:
@@ -189,4 +244,6 @@ NMEA and UBX captures contain the watch's position: keep them out of git
 - 2026-11-29: pre-registered AssistNow Autonomous series: no reliable gain
   on warm starts; the default stays as shipped.
 - 2026-11-29: public broadcast ephemeris injected through `shd`; pre-registered
-  series: cold start median 6.0 s instead of 155.1 s.
+  series: cold start median 6.0 s instead of 155.1 s; `gps-nmea-daemon`
+  injects by default and logs every start.
+- 2026-11-29: the vendor FLP HAL found (`flp.default.so`), a probe written.
