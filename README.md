@@ -73,7 +73,12 @@ HAL, waits for a fix, resets the receiver through `shd` (`hot`, `warm` =
 ephemeris cleared, the "hours later" case, `cold` = everything cleared, or
 `none`), and appends `utc,reset,strategy,result,ttff_s,used,hdop` to a CSV,
 never a position. TTFF counts from the reset to the first `$xxRMC` status `A`
-after a `V`.
+after a `V`, on `CLOCK_BOOTTIME`.
+
+The watch suspends a few seconds after the screen goes off, HAL session or not:
+the HAL, `shd`'s clients and any script stop until the next wake-up, and the
+network goes with them. `ttff.py` and `aop-series.sh` therefore hold a kernel
+wakelock (`/sys/power/wake_lock`) for as long as they run.
 
 Measured outdoors, 2026-11-29 morning (watch on the wrist,
 tethered to a phone):
@@ -84,7 +89,14 @@ tethered to a phone):
 | cold (`CFG-RST`, everything cleared) | 32.2 s, 46.8 s | 5, 6 | 2 |
 | first session of the day, after a night idle | about 53 s | | 1 |
 
-A controlled series (hot, warm, cold; Autonomous on and off) is the next step.
+These runs held no wakelock and timed on `CLOCK_MONOTONIC`, which stops
+during a suspend. Whether the watch suspended during them is unknown (the
+kernel log no longer covers them), so the cold values may be too short.
+
+The pre-registered series (warm with Autonomous on and off, cold;
+[prereg/2026-11-29-aop-warm-ttff.md](prereg/2026-11-29-aop-warm-ttff.md),
+`tools/aop-series.sh`) has not run yet: its first attempt, without a
+wakelock, froze in the warm-up when the watch suspended outdoors.
 
 ## Tools
 
@@ -96,6 +108,7 @@ needs `python3-core`.
 |---|---|
 | `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
 | `tools/ttff.py` | one time-to-first-fix measurement, CSV line out |
+| `tools/aop-series.sh` | the pre-registered series: warm-up, then 15 `ttff.py` runs |
 | `tools/shd-proxy.py` | log the traffic on one of `shd`'s sockets for N seconds (moves the socket aside and restores it) |
 | `tools/decode-shd-capture.py` | decode such a capture with pyubx2; positions are never printed |
 

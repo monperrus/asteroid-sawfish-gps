@@ -59,3 +59,13 @@ series (the fixed rotation spreads that across conditions); AOP data covers
 only the satellites tracked during the warm-up; a warm reset keeps the last
 position and time, as a real "hours later" start would, but the real case
 also has an older position.
+
+## Deviations
+
+- 2026-11-29 10:30, before any run of the series had produced data: the
+  first attempt froze in its warm-up, because the watch suspends with the
+  screen off and nothing held it awake. It was stopped, and no series run
+  was recorded. The series is restarted with `tools/aop-series.sh`. It holds
+  a wakelock throughout, runs the warm-up itself, starting at the restart
+  rather than at 09:16, and times on `CLOCK_BOOTTIME`. Conditions, order,
+  measure and decision rule are unchanged.

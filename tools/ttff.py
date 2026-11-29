@@ -17,7 +17,9 @@ RESET   hot | warm | cold   UBX-CFG-RST sent through shd once the receiver has
 
 TTFF is the time from the reset (or HAL start) to the first $xxRMC with status
 A after one with status V (so a solution held over from before the reset never
-counts). Appends `utc,reset,strategy,aop,result,ttff_s,used,hdop` to the CSV
+counts), on CLOCK_BOOTTIME. The run holds the kernel wakelock `ttff`
+(/sys/power/wake_lock): with the screen off the watch otherwise suspends,
+which freezes the HAL session and this script mid-run. Appends `utc,reset,strategy,aop,result,ttff_s,used,hdop` to the CSV
 (default /home/ceres/ttff.csv); never records a position. Stops
 gps-nmea-daemon first: one HAL user at a time.
 """
@@ -43,12 +45,18 @@ _spec.loader.exec_module(shd_ubx)  # type: ignore[union-attr]
 SMOKE = "/home/ceres/.local/bin/gps-smoketest"
 CONF = "/system/etc/u-blox.conf"
 RUN = Path("/run/ttff")
+WAKE_LOCK, WAKE_UNLOCK = Path("/sys/power/wake_lock"), Path("/sys/power/wake_unlock")
 # CFG-NAVX5 version 2, mask1 = aop only, aopCfg.useAOP = 1 / 0 (built and
 # decoded back with pyubx2 1.4.1)
 NAVX5_AOP = {
     "on": "b56206232800020000400000000000000000000000000000000000000000000000010000000000000000000000009416",
     "off": "b56206232800020000400000000000000000000000000000000000000000000000000000000000000000000000009309",
 }
+
+
+def now() -> float:
+    """Seconds on CLOCK_BOOTTIME, which keeps counting through a suspend."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
 def bind_strategy(strategy: str) -> bool:
@@ -73,11 +81,19 @@ def main() -> int:
     ap.add_argument("--csv", default="/home/ceres/ttff.csv")
     a = ap.parse_args()
 
+    WAKE_LOCK.write_text("ttff")
+    try:
+        return run(a)
+    finally:
+        WAKE_UNLOCK.write_text("ttff")
+
+
+def run(a: argparse.Namespace) -> int:
     subprocess.run(["systemctl", "stop", "gps-nmea-daemon"], check=False)
     mounted = bind_strategy(a.strategy)
     proc = subprocess.Popen([SMOKE, str(int(a.timeout) + 120)], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, bufsize=1)
-    t0 = time.monotonic()
+    t0 = now()
     result, ttff, used, hdop = "timeout", "", "", ""
     try:
         reset_at = t0 if a.reset == "none" else None
@@ -85,8 +101,8 @@ def main() -> int:
         fixed_at = None
         assert proc.stdout
         for line in proc.stdout:
-            now = time.monotonic()
-            if now - t0 > a.timeout + 60 or (reset_at and now - reset_at > a.timeout):
+            t = now()
+            if t - t0 > a.timeout + 60 or (reset_at and t - reset_at > a.timeout):
                 break
             if not line.startswith("NMEA "):
                 continue
@@ -97,11 +113,11 @@ def main() -> int:
                         shd_ubx.send(bytes.fromhex(NAVX5_AOP[a.aop]))
                         time.sleep(1)
                     shd_ubx.send(shd_ubx.ubx(0x06, 0x04, shd_ubx.struct.pack("<HBB", shd_ubx.RESET_MASKS[a.reset], 0x02, 0)))
-                    reset_at = time.monotonic()
+                    reset_at = now()
                 elif reset_at is not None and f[2] == "V":
                     saw_void = True
                 elif reset_at is not None and saw_void and f[2] == "A" and fixed_at is None:
-                    fixed_at = now
+                    fixed_at = t
             elif fixed_at is not None and f[0].endswith("GGA") and len(f) > 8:
                 result, ttff, used, hdop = "fix", f"{fixed_at - reset_at:.1f}", str(int(f[7] or 0)), f[8]
                 break
