@@ -41,7 +41,8 @@ gps-smoketest / app (libhybris)  ──►  gps.default.so (u-blox HAL)
   Bluetooth UART, not the GNSS.
 - GPS does not depend on the modem: fixes with the Q6 DSP off.
 - Commands reach the receiver through `shd`'s control socket as 1044-byte
-  records carrying one UBX frame: [docs/shd-protocol.md](docs/shd-protocol.md).
+  records carrying one UBX frame: [docs/shd-protocol.md](docs/shd-protocol.md)
+  (how it was found: [sawfish-shd](https://github.com/monperrus/sawfish-shd)).
   Any root process can send them, which is how this repository resets the
   receiver and polls it.
 - The HAL's `delete_aiding_data` does nothing to the receiver; use

@@ -14,7 +14,8 @@ by AsteroidOS's `init.rc`) drives over `/dev/spidev0.0`. The GPS HAL
 
 Everything below was observed on a sawfish running AsteroidOS 2.2-nightly
 (2026-11-29) with a logging proxy (`tools/shd-proxy.py`) and the decompiled
-`shd` (Ghidra 12.2 through REA); the description is ours.
+`shd` (Ghidra 12.2 through REA; method and more findings in
+[sawfish-shd](https://github.com/monperrus/sawfish-shd)); the description is ours.
 
 ## Command records (`shdctl`)
 
