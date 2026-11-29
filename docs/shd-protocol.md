@@ -1,0 +1,73 @@
+# How the GPS HAL reaches the receiver: shd's sockets
+
+On the Huawei Watch 2 the u-blox receiver is not a Linux device. It hangs off
+the sensor-hub MCU, which the vendor daemon `shd` (`/system/bin/shd`, started
+by AsteroidOS's `init.rc`) drives over `/dev/spidev0.0`. The GPS HAL
+(`/system/lib/hw/gps.default.so`, u-blox's Android driver) talks only to
+`shd`, over unix stream sockets in `/dev/socket/` (root only):
+
+| Socket | Direction | Content |
+|---|---|---|
+| `shdctl` | client → shd | commands, fixed 1044-byte records; shd answers each with a 1048-byte acknowledgement |
+| `shdgpsdata` | shd → client | the receiver's output: UBX (NAV-PVT, NAV-STATUS, ACK/NAK, poll answers) and NMEA |
+| `shddata`, `shdflpdata` | | the other sensors; the hub's batched location (FLP) |
+
+Everything below was observed on a sawfish running AsteroidOS 2.2-nightly
+(2026-11-29) with a logging proxy (`tools/shd-proxy.py`) and the decompiled
+`shd` (Ghidra 12.2 through REA); the description is ours.
+
+## Command records (`shdctl`)
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | u32 | record length: `0x414` (1044) |
+| 4 | u32 | sensor handle; `0x25` is the GPS (shd maps it through a 46-entry table to its own index) |
+| 8 | u32 | 0 |
+| 12 | u32 | command |
+| 16 | bytes | payload |
+| 144 | u32 | payload length |
+
+Commands seen for the GPS handle: `0` activate (the HAL sends one at session
+start), `1` deactivate, `4` set parameter. For set parameter the payload is
+the byte `0x01` followed by one complete UBX frame, and the length at offset
+144 is `1 + frame length`. A record whose length field is 0 is acknowledged
+but nothing is forwarded: shd copies exactly that many payload bytes.
+
+How shd handles a record, as we understand it:
+
+```
+reader thread (one per client):
+    buf = alloc(4 + 1044)
+    read exactly 1044 bytes from the client socket into buf[4..]
+    buf.word[0] = client socket          # remembered for the reply
+    push buf on the command queue
+
+dispatcher:
+    rec = pop command queue
+    sensor = lookup(rec.handle)          # 46-entry handle table
+    switch rec.command:
+        0: activate sensor               # ProcessSensorActive
+        1: deactivate sensor             # ProcessSensorDeactive
+        4: payload = rec.payload[0 : rec.payload_length]
+           pass payload to the MCU for that sensor          # ProcessSensorSetParameter
+        ... (43 cases: calibration, MCU logs, low-power mode, AP device status, ...)
+    send a 1048-byte acknowledgement to rec.client socket
+```
+
+The acknowledgement starts `0x418, 0x25, 1, <command>`; it says the record
+was taken, not that the receiver acted on it. The receiver's answer (for a
+poll, an ACK/NAK for a configuration) arrives on `shdgpsdata`, to whichever
+client is reading it, normally the HAL. Any client may send: shd does not
+check who sent a record, only that its payload length is right.
+
+`tools/shd-ubx.py` builds such records: `mon-ver`, `reset hot|warm|cold`,
+`raw HEX`.
+
+## What the HAL sends at session start
+
+Decoded with pyubx2 (`tools/decode-shd-capture.py`): `CFG-PRT`, `CFG-PMS`,
+`CFG-RXM lpMode=0`, `CFG-PM2`, `CFG-NAV5 dynModel=9 (wrist) minElev=15`,
+`CFG-MSG` (NAV-STATUS, NAV-PVT and the NMEA sentences at rate 1 on the DDC port), `CFG-NAVX5`
+(AssistNow Autonomous, depending on `AGNSS_STRATEGY`, see the README),
+`MGA-INI-TIME-UTC` (the system time), and a `CFG-GNSS` poll. Its
+`delete_aiding_data` sends nothing; it never sends `CFG-RST`.

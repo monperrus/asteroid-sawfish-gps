@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# NMEA/UBX captures contain positions: never commit them
+*.log
+*.journal
+captures/

@@ -1,0 +1,109 @@
+# asteroid-sawfish-gps
+
+Everything known about GPS on the Huawei Watch 2 (`sawfish`, and its 4G
+variant `sawshark`) running [AsteroidOS](https://asteroidos.org/): the
+receiver, how Linux reaches it, assistance, time to first fix, and the tools
+to drive it. Companion of the LTE and audio repositories (asteroid-sawfish-lte,
+[asteroid-sawfish-audio](https://github.com/monperrus/asteroid-sawfish-audio)).
+
+GPS works: outdoors the watch gets fixes at 1 Hz with GPS and GLONASS, a few
+seconds after start when it was used recently, 30 to 50 s from a cold start.
+
+## The receiver
+
+A **u-blox M8**, polled with `UBX-MON-VER` (`tools/shd-ubx.py mon-ver`):
+
+| | |
+|---|---|
+| software | `ROM CORE 3.01 (107888)`, firmware `SPG 3.01` |
+| hardware | `00080000` |
+| protocol | 18.00 |
+| GNSS | GPS, GLONASS, Galileo, BeiDou; SBAS, IMES, QZSS |
+
+The vendor HAL's `/system/etc/u-blox.conf` agrees (`RECEIVER_GENERATION 8`).
+The receiver keeps ephemeris, almanac, time and position through HAL stops
+and a sensor-hub power cycle, as if on a backup supply, so most sessions are
+hot starts.
+
+## How Linux reaches it
+
+```
+gps-smoketest / app (libhybris)  ──►  gps.default.so (u-blox HAL)
+                                         │ unix sockets /dev/socket/shdctl, shdgpsdata
+                                         ▼
+                                       shd (/system/bin/shd)  ──SPI /dev/spidev0.0──►  sensor-hub MCU  ──►  u-blox M8
+```
+
+- The HAL must run as root. The working HAL bridge (a Qt plugin, the headless
+  `gps-smoketest`, a root NMEA daemon on `127.0.0.1:10110`, the QML test app)
+  is in the watch prototypes repository, `app-gps-test/`.
+- No process but `shd` holds a device for the GNSS. `/dev/ttyHS0` is the
+  Bluetooth UART, not the GNSS.
+- GPS does not depend on the modem: fixes with the Q6 DSP off.
+- Commands reach the receiver through `shd`'s control socket as 1044-byte
+  records carrying one UBX frame: [docs/shd-protocol.md](docs/shd-protocol.md).
+  Any root process can send them, which is how this repository resets the
+  receiver and polls it.
+- The HAL's `delete_aiding_data` does nothing to the receiver; use
+  `tools/shd-ubx.py reset cold` instead. The kernel's MCU GPIO driver
+  (`/proc/mcu/gpio_senser_power`, `gpio_mcu_reset`, `gpio_mcu_boot0`; GPIOs
+  98, 99, 41) has no GNSS-specific line.
+
+## Assistance
+
+| Service | Status on this watch |
+|---|---|
+| AssistNow Online/Offline (XTRA, MGA) | dead: the vendor token is expired, and u-blox issues no new tokens since 2025-06-03 (end of support 2026-05-31) |
+| AssistNow Predictive Orbits | Gen9/Gen10 receivers only |
+| SUPL | the HAL exposes no AGPS interface |
+| **AssistNow Autonomous** | works: the receiver predicts orbits from ephemeris it received earlier, no network |
+
+`AGNSS_STRATEGY` in `/system/etc/u-blox.conf` (from its comments): 0 none,
+1 Autonomous, 2 Offline, 3 Online, 4 Autonomous and Online, 5 Offline and
+Online. The image ships 5. Strategy 1 makes the HAL send `CFG-NAVX5` with the
+AOP mask bit and `aopCfg=1`; the other strategies never touch that setting.
+It can also be set directly with `tools/shd-ubx.py raw` and a `CFG-NAVX5`
+frame.
+
+## Time to first fix
+
+`tools/ttff.py RESET [--strategy stock|0|1]` (root, on the watch) starts the
+HAL, waits for a fix, resets the receiver through `shd` (`hot`, `warm` =
+ephemeris cleared, the "hours later" case, `cold` = everything cleared, or
+`none`), and appends `utc,reset,strategy,result,ttff_s,used,hdop` to a CSV,
+never a position. TTFF counts from the reset to the first `$xxRMC` status `A`
+after a `V`.
+
+Measured outdoors, 2026-11-29 morning (watch on the wrist,
+tethered to a phone):
+
+| Start | TTFF | Satellites at fix | Runs |
+|---|---|---|---|
+| hot (no reset, receiver used minutes before) | 0.25 to 3.0 s | 8 to 12 | 6 |
+| cold (`CFG-RST`, everything cleared) | 32.2 s, 46.8 s | 5, 6 | 2 |
+| first session of the day, after a night idle | about 53 s | | 1 |
+
+A controlled series (hot, warm, cold; Autonomous on and off) is the next step.
+
+## Tools
+
+All run on the watch as root, except `decode-shd-capture.py` (host, needs
+[pyubx2](https://github.com/semuconsulting/pyubx2)). Python 3 on the watch
+needs `python3-core`.
+
+| Tool | What |
+|---|---|
+| `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
+| `tools/ttff.py` | one time-to-first-fix measurement, CSV line out |
+| `tools/shd-proxy.py` | log the traffic on one of `shd`'s sockets for N seconds (moves the socket aside and restores it) |
+| `tools/decode-shd-capture.py` | decode such a capture with pyubx2; positions are never printed |
+
+NMEA and UBX captures contain the watch's position: keep them out of git
+(`.gitignore` excludes `*.log`) and out of public reports.
+
+## History
+
+- 2026-09: HAL bridge through libhybris, first outdoor fixes (watch repository).
+- 2026-11-29: the receiver located behind the sensor hub, `shd`'s command
+  record decoded (the payload length field at offset 144), cold resets and
+  version polls from outside the HAL, first cold-start TTFF.
