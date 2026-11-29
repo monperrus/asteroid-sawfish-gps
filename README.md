@@ -59,6 +59,7 @@ gps-smoketest / app (libhybris)  ──►  gps.default.so (u-blox HAL)
 | AssistNow Predictive Orbits | Gen9/Gen10 receivers only |
 | SUPL | the HAL exposes no AGPS interface |
 | **AssistNow Autonomous** | works: the receiver predicts orbits from ephemeris it received earlier, no network |
+| **Public broadcast ephemeris, injected** | the watch fetches IGS broadcast ephemeris over its network (`tools/brdc-fetch.py`), encodes it as `MGA-GPS-EPH` with time and last position (`tools/mga-eph.py`) and sends it through `shd`: the receiver accepts every record (MGA-ACK code 0). Effect on TTFF: pre-registered series pending ([prereg/2026-11-29-ephemeris-injection.md](prereg/2026-11-29-ephemeris-injection.md)) |
 
 `AGNSS_STRATEGY` in `/system/etc/u-blox.conf` (from its comments): 0 none,
 1 Autonomous, 2 Offline, 3 Online, 4 Autonomous and Online, 5 Offline and
@@ -72,7 +73,7 @@ frame.
 `tools/ttff.py RESET [--strategy stock|0|1]` (root, on the watch) starts the
 HAL, waits for a fix, resets the receiver through `shd` (`hot`, `warm` =
 ephemeris cleared, the "hours later" case, `cold` = everything cleared, or
-`none`), and appends `utc,reset,strategy,result,ttff_s,used,hdop` to a CSV,
+`none`), and appends `utc,reset,strategy,aop,result,ttff_s,used,hdop,inject` to a CSV,
 never a position. TTFF counts from the reset to the first `$xxRMC` status `A`
 after a `V`, on `CLOCK_BOOTTIME`.
 
@@ -130,10 +131,25 @@ needs `python3-core`.
 | Tool | What |
 |---|---|
 | `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
-| `tools/ttff.py` | one time-to-first-fix measurement, CSV line out |
-| `tools/aop-series.sh` | the pre-registered series: warm-up, then 15 `ttff.py` runs |
+| `tools/ttff.py` | one time-to-first-fix measurement, CSV line out; `--inject` injects broadcast ephemeris after the reset |
+| `tools/brdc-fetch.py` | download today's public GPS broadcast ephemeris (BKG, IGS data), cache it, print its path |
+| `tools/mga-eph.py` | RINEX broadcast ephemeris to `MGA-INI-TIME-UTC`, `MGA-INI-POS-LLH`, `MGA-GPS-EPH` frames, one hex line each |
+| `tools/aop-series.sh` | the pre-registered AssistNow Autonomous series: warm-up, then 15 `ttff.py` runs |
+| `tools/inject-series.sh` | the pre-registered injection series: one lead-in cold run, then 5 pairs of `cold --inject` / `cold` |
 | `tools/shd-proxy.py` | log the traffic on one of `shd`'s sockets for N seconds (moves the socket aside and restores it) |
 | `tools/decode-shd-capture.py` | decode such a capture with pyubx2; positions are never printed |
+
+Injected ephemeris survives a warm reset (`CFG-RST` navBbrMask 0x0001) and is
+cleared by a cold one (0xFFFF): after an injection, plain warm runs fixed in
+1.9 to 2.7 s instead of 21 to 32 s.
+
+Host tests (`tests/`, pytest) check the encoder against pyubx2's decoder on an
+excerpt of public broadcast data:
+
+```sh
+uv venv .venv && uv pip install -p .venv/bin/python -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+```
 
 NMEA and UBX captures contain the watch's position: keep them out of git
 (`.gitignore` excludes `*.log`) and out of public reports.

@@ -14,12 +14,17 @@ RESET   hot | warm | cold   UBX-CFG-RST sent through shd once the receiver has
 --aop       set AssistNow Autonomous on or off with CFG-NAVX5 (version 2,
             protocol 18) once the receiver has a fix, before the reset;
             default: leave it as it is.
+--inject    fetch public GPS broadcast ephemeris (brdc-fetch.py, before the
+            HAL starts) and inject it with time and last position
+            (mga-eph.py) at the first NMEA line at least 0.5 s after the reset
+            (with `none`: after HAL start); the injection counts in the TTFF.
 
 TTFF is the time from the reset (or HAL start) to the first $xxRMC with status
 A after one with status V (so a solution held over from before the reset never
 counts), on CLOCK_BOOTTIME. The run holds the kernel wakelock `ttff`
 (/sys/power/wake_lock): with the screen off the watch otherwise suspends,
-which freezes the HAL session and this script mid-run. Appends `utc,reset,strategy,aop,result,ttff_s,used,hdop` to the CSV
+which freezes the HAL session and this script mid-run. Appends
+`utc,reset,strategy,aop,result,ttff_s,used,hdop,inject` to the CSV
 (default /home/ceres/ttff.csv); never records a position. result is `fix`,
 `timeout` (no fix within --timeout after the reset, ttff_s = the timeout) or
 `no-initial-fix` (no fix within --timeout + 60 s of HAL start, so the reset was
@@ -82,6 +87,7 @@ def main() -> int:
     ap.add_argument("--aop", choices=["on", "off"])
     ap.add_argument("--timeout", type=float, default=240)
     ap.add_argument("--csv", default="/home/ceres/ttff.csv")
+    ap.add_argument("--inject", action="store_true")
     a = ap.parse_args()
 
     WAKE_LOCK.write_text("ttff")
@@ -93,6 +99,14 @@ def main() -> int:
 
 def run(a: argparse.Namespace) -> int:
     subprocess.run(["systemctl", "stop", "gps-nmea-daemon"], check=False)
+    frames: list[bytes] = []
+    if a.inject:
+        here = Path(__file__).resolve().parent
+        cached = subprocess.run([sys.executable, str(here / "brdc-fetch.py")], check=True,
+                                capture_output=True, text=True).stdout.strip()
+        out = subprocess.run([sys.executable, str(here / "mga-eph.py"), cached], check=True,
+                             capture_output=True, text=True).stdout
+        frames = [bytes.fromhex(h) for h in out.split()]
     mounted = bind_strategy(a.strategy)
     proc = subprocess.Popen([SMOKE, str(int(a.timeout) + 120)], stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, bufsize=1)
@@ -102,6 +116,7 @@ def run(a: argparse.Namespace) -> int:
         reset_at = t0 if a.reset == "none" else None
         saw_void = a.reset == "none"  # with no reset, the first A counts
         fixed_at = None
+        injected = not frames
         assert proc.stdout
         for line in proc.stdout:
             t = now()
@@ -109,6 +124,10 @@ def run(a: argparse.Namespace) -> int:
                 break
             if not line.startswith("NMEA "):
                 continue
+            if not injected and reset_at is not None and t - reset_at >= 0.5:
+                for frame in frames:
+                    shd_ubx.send(frame)
+                injected = True
             f = line[5:].strip().split(",")
             if f[0].endswith("RMC") and len(f) > 2:
                 if reset_at is None and f[2] == "A":
@@ -137,11 +156,11 @@ def run(a: argparse.Namespace) -> int:
         result, ttff = "no-initial-fix", ""
     elif result == "timeout":
         ttff = f"{a.timeout:.0f}"
-    line = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ},{a.reset},{a.strategy},{a.aop or 'as-is'},{result},{ttff},{used},{hdop}"
+    line = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ},{a.reset},{a.strategy},{a.aop or 'as-is'},{result},{ttff},{used},{hdop},{'yes' if a.inject else 'no'}"
     new = not os.path.exists(a.csv) or os.path.getsize(a.csv) == 0
     with open(a.csv, "a") as out:
         if new:
-            out.write("utc,reset,strategy,aop,result,ttff_s,used,hdop\n")
+            out.write("utc,reset,strategy,aop,result,ttff_s,used,hdop,inject\n")
         out.write(line + "\n")
     print(line)
     return 3 if result == "no-initial-fix" else 0

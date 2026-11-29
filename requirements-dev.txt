@@ -1,0 +1,4 @@
+pyubx2==1.4.1
+pytest
+ruff
+mypy

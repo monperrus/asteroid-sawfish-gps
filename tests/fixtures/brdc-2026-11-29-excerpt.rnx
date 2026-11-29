@@ -1,0 +1,163 @@
+     3.05           N: GNSS NAV DATA    M: MIXED            RINEX VERSION / TYPE
+BNC 2.13.9          rtproc              20261129 105311 UTC PGM / RUN BY / DATE
+BKG: Ephemeris from Data Streams updated every 15min        COMMENT
+Source: RTCM_3.3 igs-ip.net/ABMF00GLP0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/ADH100ARE0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/AGGO00ARG0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/AIRA00JPN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/ALIC00AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/AREG00PER0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/AUCK00NZL0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/BELE00BRA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/BOAV00BRA0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/BRAZ00BRA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/BRST00FRA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/BRUX00BEL0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/CAS100ATA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/CCJ200JPN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/CEDU00AUS0                      COMMENT
+Source: RTCM_3.1 igs-ip.net/CEEU00BRA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/CHTI00NZL0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/CIBG00IDN0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/CKIS00COK0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/COCO00AUS0                      COMMENT
+Source: RTCM_3.1 igs-ip.net/CTWN00ZAF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/CUT000AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/CUUT00THA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/CYNE00GUF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/CZTG00ATF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/DARW00AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/DAV100ATA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/DUMG00ATA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/DUND00NZL0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/DYNG00GRC0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/ENAO00PRT0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/FLIN00CAN0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/FLRS00PRT0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/FTNA00WLF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/GAMB00PYF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/GAMG00KOR0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/HARB00ZAF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/HERS00GBR0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/HLFX00CAN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/HOB200AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/HRAG00ZAF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/ISHI00JPN0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/ISTA00TUR0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/JFNG00CHN0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/JOZ200POL0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/KAT100AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/KERG00ATF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/KIR800SWE0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/KIRG01KIR0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/KIRI00KIR0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/KITG00UZB0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/KOUR00GUF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/KRGG00ATF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/KZN200RUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/LAUT00FJI0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/MAC100AUS0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/MAJU00MHL0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/MAL200KEN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/MAO000USA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/MAW100ATA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/MCHL00AUS0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/MOBS00AUS0                      COMMENT
+Source: RTCM_3 igs-ip.net/MOIU00KEN0                        COMMENT
+Source: RTCM_3.3 igs-ip.net/MRO100AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/NKLG00GAB0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/NRMG00NCL0                      COMMENT
+Source: RTCM_3.1 igs-ip.net/ONRJ00BRA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/ONS100SWE0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/OWMG00NZL0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/PARK00AUS0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/PDEL00PRT0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/PERT00AUS0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/PNGM00PNG0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/POAL00BRA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/POHN00FSM0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/POTS00DEU0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/POVE00BRA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/PTGG00PHL0                      COMMENT
+Source: RTCM_3.1 igs-ip.net/RBAY00ZAF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/REUN00REU0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/RGDG00ARG0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/RIO200ARG0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/SAVO00BRA0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/SCH200CAN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/SCTB00ATA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/SEYG00SYC0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/SIN100SGP0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/SOLO00SLB0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/STHL00GBR0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/STJ300CAN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/STK200JPN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/STR200AUS0                      COMMENT
+Source: RTCM_3.1 igs-ip.net/SULP00UKR0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/SUTM00ZAF0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/SYDN00AUS0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/SYOG00ATA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/THTG00PYF0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/TID100AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/TLSG00FRA0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/TOW200AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/TSK200JPN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/UCAL00CAN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/ULAB00MNG0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/URUM00CHN0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/VALD00CAN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/WARK00NZL0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/WGTN00NZL0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/WHIT00CAN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/WIND00NAM0                      COMMENT
+Source: RTCM_3.2 igs-ip.net/WSRT00NLD0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/WTZZ00DEU0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/WUH200CHN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/XMIS00AUS0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/YEL200CAN0                      COMMENT
+Source: RTCM_3.3 igs-ip.net/ZIM200CHE0                      COMMENT
+                                                            END OF HEADER
+E15 2026 11 28 23 50 00-3.112084232271e-04-3.240074875066e-12 0.000000000000e+00
+     1.180000000000e+02 1.612812500000e+02 2.559392323249e-09 2.247281267622e+00
+     7.651746273041e-06 4.443422658369e-04 7.208436727524e-06 5.440616313934e+03
+     6.042000000000e+05 8.568167686462e-08-1.459136288278e+00 2.793967723846e-08
+     9.962937137579e-01 1.988125000000e+02-1.198933909141e+00-5.551659820344e-09
+     1.314340461842e-10 5.170000000000e+02 2.446000000000e+03 0.000000000000e+00
+     3.120000000000e+00 0.000000000000e+00 2.793967723846e-09 3.259629011154e-09
+     9.999000000000e+08                                                         
+R23 2026 11 29 00 15 00 2.269167453051e-05 0.000000000000e+00 0.000000000000e+00
+     1.262068896484e+04 1.675520896912e+00 1.862645149231e-09 0.000000000000e+00
+     2.670361328125e+02 2.528992652893e+00 2.793967723846e-09 3.000000000000e+00
+     2.218030712891e+04-9.844484329224e-01-9.313225746155e-10 0.000000000000e+00
+G06 2026 11 29 01 59 44-4.325364716351e-04 1.625721779419e-11 0.000000000000e+00
+     2.800000000000e+01 9.343750000000e+01 3.955164748487e-09 1.602699367776e+00
+     5.040317773819e-06 4.063891479746e-03 7.797032594681e-06 5.153803804398e+03
+     7.184000000000e+03 5.401670932770e-08-1.793245756912e+00-5.587935447693e-09
+     9.842380238415e-01 2.370312500000e+02-5.598419326922e-01-7.806753754058e-09
+    -7.214586230761e-11 1.000000000000e+00 2.447000000000e+03 0.000000000000e+00
+     2.000000000000e+00 0.000000000000e+00 3.725290298462e-09 2.800000000000e+01
+     9.999000000000e+08                                                         
+G31 2026 11 29 01 59 44-1.004543155432e-04 3.183231456205e-12 0.000000000000e+00
+     1.200000000000e+01-2.162500000000e+01 4.498401662200e-09-2.636110250744e-01
+    -9.872019290924e-07 1.118647982366e-02 1.081079244614e-05 5.153682466507e+03
+     7.184000000000e+03-3.911554813385e-08 1.343114297644e+00 2.142041921616e-07
+     9.547568115564e-01 1.695937500000e+02 1.048445565635e+00-8.102123200238e-09
+     5.596661694853e-10 1.000000000000e+00 2.447000000000e+03 0.000000000000e+00
+     2.000000000000e+00 0.000000000000e+00-1.303851604462e-08 1.200000000000e+01
+     9.999000000000e+08                                                         
+G10 2026 11 29 01 59 44-4.722718149424e-04 1.091393642128e-11 0.000000000000e+00
+     8.000000000000e+00-7.187500000000e-01 4.045525655239e-09-5.906096585429e-01
+     3.725290298462e-08 1.177848386578e-02 2.341344952583e-06 5.153649032593e+03
+     7.184000000000e+03 2.607703208923e-08-7.562932516782e-01 1.173466444016e-07
+     9.958755649575e-01 3.518750000000e+02-2.235715024745e+00-8.276059016792e-09
+    -7.428880871279e-11 1.000000000000e+00 2.447000000000e+03 0.000000000000e+00
+     2.000000000000e+00 0.000000000000e+00 2.328306436539e-09 8.000000000000e+00
+     9.999000000000e+08                                                         
+G26 2026 11 29 01 59 44-3.930423408747e-04 1.023181539495e-12 0.000000000000e+00
+     1.800000000000e+01 1.371875000000e+01 5.694165756288e-09-8.170505596982e-01
+     9.853392839432e-07 1.185985875782e-02 6.165355443954e-06 5.153634426117e+03
+     7.184000000000e+03 1.695007085800e-07 2.261082496762e+00 2.086162567139e-07
+     9.273980622632e-01 2.400000000000e+02 7.653817487420e-01-8.661789369723e-09
+     2.050085394286e-10 1.000000000000e+00 2.447000000000e+03 0.000000000000e+00
+     2.000000000000e+00 0.000000000000e+00 6.519258022308e-09 1.800000000000e+01
+     9.999000000000e+08                                                         
