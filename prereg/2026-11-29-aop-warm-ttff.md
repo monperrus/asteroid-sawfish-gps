@@ -69,3 +69,13 @@ also has an older position.
   a wakelock throughout, runs the warm-up itself, starting at the restart
   rather than at 09:16, and times on `CLOCK_BOOTTIME`. Conditions, order,
   measure and decision rule are unchanged.
+- 2026-11-29 11:20: the second attempt (warm-up 10:28-10:50, runs from
+  10:50) produced 3 rows, `timeout 240` each, that measured nothing: no
+  session reached the initial fix within 300 s, so the reset was never sent
+  (the receiver saw 26 satellites at up to 41 dB-Hz at 11:06, then fixed
+  hot in 0.9 s with 11 satellites a few minutes later; the cause of the bad
+  spell is unknown). These rows are excluded, kept in
+  `ttff-series-attempt2.csv` on the watch. `ttff.py` now records such a run
+  as `no-initial-fix` (exit 3) instead of `timeout`, and `aop-series.sh`
+  repeats it, up to 3 attempts. The series restarts from the warm-up;
+  conditions, order, measure and decision rule are unchanged.

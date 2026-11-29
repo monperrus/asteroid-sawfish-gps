@@ -21,8 +21,16 @@ echo "series start $(date -u +%FT%TZ)" >> "$STATUS"
 i=1
 while [ "$i" -le 5 ]; do
     for run in "warm --aop on" "warm --aop off" "cold --aop on"; do
-        # shellcheck disable=SC2086  # run holds the reset and the --aop option
-        python3 "$BIN/ttff.py" $run --timeout 240 --csv "$CSV" >> "$STATUS" 2>&1
+        # a run without a fix before its reset measured nothing (exit 3):
+        # repeat it, up to 3 attempts; the CSV keeps every line
+        n=1
+        while :; do
+            # shellcheck disable=SC2086  # run holds the reset and the --aop option
+            python3 "$BIN/ttff.py" $run --timeout 240 --csv "$CSV" >> "$STATUS" 2>&1
+            rc=$?
+            if [ "$rc" -ne 3 ] || [ "$n" -ge 3 ]; then break; fi
+            n=$((n + 1))
+        done
     done
     i=$((i + 1))
 done

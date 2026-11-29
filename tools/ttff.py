@@ -20,7 +20,10 @@ A after one with status V (so a solution held over from before the reset never
 counts), on CLOCK_BOOTTIME. The run holds the kernel wakelock `ttff`
 (/sys/power/wake_lock): with the screen off the watch otherwise suspends,
 which freezes the HAL session and this script mid-run. Appends `utc,reset,strategy,aop,result,ttff_s,used,hdop` to the CSV
-(default /home/ceres/ttff.csv); never records a position. Stops
+(default /home/ceres/ttff.csv); never records a position. result is `fix`,
+`timeout` (no fix within --timeout after the reset, ttff_s = the timeout) or
+`no-initial-fix` (no fix within --timeout + 60 s of HAL start, so the reset was
+never sent: not a measurement; exit status 3). Stops
 gps-nmea-daemon first: one HAL user at a time.
 """
 
@@ -129,7 +132,10 @@ def run(a: argparse.Namespace) -> int:
             proc.kill()
         if mounted:
             subprocess.run(["umount", CONF], check=False)
-    if result == "timeout":
+    if result == "timeout" and reset_at is None:
+        # no fix before the reset: the reset was never sent, nothing was measured
+        result, ttff = "no-initial-fix", ""
+    elif result == "timeout":
         ttff = f"{a.timeout:.0f}"
     line = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ},{a.reset},{a.strategy},{a.aop or 'as-is'},{result},{ttff},{used},{hdop}"
     new = not os.path.exists(a.csv) or os.path.getsize(a.csv) == 0
@@ -138,7 +144,7 @@ def run(a: argparse.Namespace) -> int:
             out.write("utc,reset,strategy,aop,result,ttff_s,used,hdop\n")
         out.write(line + "\n")
     print(line)
-    return 0
+    return 3 if result == "no-initial-fix" else 0
 
 
 if __name__ == "__main__":

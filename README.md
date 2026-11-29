@@ -95,8 +95,10 @@ kernel log no longer covers them), so the cold values may be too short.
 
 The pre-registered series (warm with Autonomous on and off, cold;
 [prereg/2026-11-29-aop-warm-ttff.md](prereg/2026-11-29-aop-warm-ttff.md),
-`tools/aop-series.sh`) has not run yet: its first attempt, without a
-wakelock, froze in the warm-up when the watch suspended outdoors.
+`tools/aop-series.sh`) has not completed yet: its first attempt, without a
+wakelock, froze in the warm-up when the watch suspended outdoors; in the
+second, no session reached a fix before its reset (see the pre-registration's
+deviations).
 
 ## Tools
 
