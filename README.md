@@ -208,8 +208,25 @@ alarms itself (`wakealarm_event`). `gps.default.so` hands the receiver over to
 it and back (`CUbxGpsState::startFlpProc` / `stopFlpProc`), so it must not
 run alongside `gps-nmea-daemon`. `shd` has a `shdflpdata` socket for it.
 
-Whether the hub really collects fixes while the application processor sleeps
-is not tried yet. `tools/flp-probe.c` drives the HAL through libhybris:
+Through libhybris the HAL opens and answers (2026-11-30): module "u-blox
+FusedLocation(GNSS) library / u-blox AE-POS", API 0.1, interface size 44
+bytes as declared, capabilities `0x1` (GNSS), batch size 150 fixes. But it
+delivers nothing yet. Batching GNSS every 5 s outdoors, every call succeeding
+(`start_batching`, `get_batched_location`, `flush_batched_locations`,
+`stop_batching`), returned 0 locations in all three runs:
+
+| Run | Application processor suspended | Fixes delivered |
+|---|---|---|
+| 600 s, no wakelock | 303 s | 0 |
+| 300 s, wakelock held (awake) | 0 s | 0 |
+| 300 s, `gps-nmea-daemon` running alongside, no wakelock | 112 s | 0 |
+
+So sleep is not the cause: the HAL, as driven (power budget 0 mW, flags 0,
+no `FLP_BATCH_CALLBACK_ON_LOCATION_FIX`), does not batch. What it asks
+`shd` during a batch, and what comes back on `shdflpdata`, is the next thing
+to look at.
+
+`tools/flp-probe.c` drives the HAL through libhybris:
 `info` (capabilities, batch size) and `batch PERIOD_S SECONDS
 [--wakeup-on-full]`, which starts batching, holds no wakelock, sleeps on
 `CLOCK_BOOTTIME`, then collects the batch and prints each fix's own
