@@ -1,0 +1,4 @@
+leg,start_utc,minutes,charge_mah_delta,mean_ma,suspended_pct,suspends,fixes,capacity_end
+p5,2026-11-30T10:08:15Z,15,15,60.0,81,7,162,27
+p5-fifo,2026-11-30T10:24:11Z,15,15,60.0,84,2,176,23
+p30,2026-11-30T10:39:32Z,15,16,64.0,83,1,30,19

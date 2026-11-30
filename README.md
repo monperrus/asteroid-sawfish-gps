@@ -251,11 +251,30 @@ every 5 s):
 
 While awake the HAL takes a wakelock at every fix; while asleep the watch
 still woke about every 60 s for 5 to 15 s and slept only 37 % of the time.
-But these runs, and three 20-min power legs (every 5 s, every 5 s with
-`FLP_BATCH_WAKEUP_ON_FIFO_FULL`, every 30 s: 84, 87 and 81 mA, 39 to 41 %
-suspended), all ran with the receiver left on in the hub by an earlier GPS
-session (see Power), whose stream woke the watch on its own. To be measured
-again from a clean hub.
+Those runs, and a first set of power legs (81 to 87 mA, 39 to 41 %
+suspended), ran with the receiver left on in the hub by an earlier GPS
+session (see Power), whose stream woke the watch on its own.
+
+From a clean hub (receiver switched off first, audio and modem off,
+`tools/flp-power.sh 15`, 2026-11-30 11:08-11:54 CET, outdoors; data:
+[data/2026-11-30-flp-power.csv](data/2026-11-30-flp-power.csv)):
+
+| Leg, 15 min, no wakelock | Drain (coulomb counter) | Suspended | Fixes delivered |
+|---|---|---|---|
+| every 5 s | 60 mA | 81 % | 162 |
+| every 5 s, `FLP_BATCH_WAKEUP_ON_FIFO_FULL` | 60 mA | 84 % | 176 |
+| every 30 s | 64 mA | 83 % | 30 |
+
+The application processor sleeps over 80 % of the time, but the drain stays
+at about 60 mA whatever the period: the hub keeps the receiver running
+between fixes rather than duty-cycling it, so batching moves the cost from
+the application processor to the hub and receiver and does not divide it.
+Against an awake GPS session (about 75 mA, not yet measured from a clean
+hub) that is at most a modest gain. The split between receiver, hub and the
+remaining awake time needs a clean idle floor and clean awake legs. Caveats:
+1 mAh resolution (about ±4 mA per 15-min leg), battery from 27 % down to
+19 %, and a status check over SSH at the start of the third leg. 162 and 176
+fixes in 15 min at 5 s (180 due, buffer 150) are not explained yet.
 
 The fixes' timestamps are wrong: about 2000-01-01 plus the watch's uptime
 (946736372 s for a fix taken 2026-11-30 06:58 UTC). The sensor hub's clock is
