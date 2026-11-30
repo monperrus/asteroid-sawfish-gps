@@ -38,7 +38,7 @@ leg() {
         sleep 10
     done
     c1=$(cat $B/charge_now)
-    echo "$name,$start,$MIN,$((c0 - c1)),$((sum / n)),$lo,$hi,$(cat $B/../battery/capacity)" >> "$OUT"
+    echo "$name,$start,$MIN,$((c0 - c1)),$((sum / n)),$lo,$hi,$(cat /sys/class/power_supply/battery/capacity)" >> "$OUT"
 }
 
 [ "$(cat /sys/class/power_supply/battery/status)" = Discharging ] || { echo "gps-power: not discharging (on a charger?)" >&2; exit 1; }

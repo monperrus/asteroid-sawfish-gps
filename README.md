@@ -174,16 +174,26 @@ before the resets): see the pre-registration's deviations.
 
 ## Power
 
-What a GPS session costs on the current idle floor (about 3 mA screen-off
-idle, watch repository `battery-tests.md`) is not measured yet;
-`tools/gps-power.sh` is the instrument: legs of awake without GPS (wakelock
-held, as a recording app must) and awake with `gps-nmea-daemon` tracking,
-coulomb counter and mean `current_now` per leg, off USB and screen off.
+Measured 2026-11-29 12:00-13:22 UTC with `tools/gps-power.sh`: watch
+outdoors, off USB, screen off, untouched, Bluetooth tethering up, a wakelock
+held in every leg (as a recording must: without one the watch suspends and
+the GPS delivers nothing). Data: [data/2026-11-29-gps-power.csv](data/2026-11-29-gps-power.csv).
 
-Earlier numbers, on a floor of about 60 mA that has since been fixed
-(watch repository `battery-tests.md`, runs 5, 7 and 8): the always-on
-receiver and HAL reader about 7 to 10 mA; a recorded run with GPS, heart rate
-and the screen on 104 mA mean, about 16 mA above the screen on alone.
+| Leg, 20 min each | mean `current_now` | coulomb counter |
+|---|---|---|
+| awake, no GPS | 68 mA, 61 mA | 23, 21 mAh (69, 63 mA) |
+| awake, `gps-nmea-daemon` tracking | 78 mA, 72 mA | 27, 23 mAh (81, 69 mA) |
+
+- The receiver and the HAL reader cost about **10 mA** (both pairs).
+- Keeping the watch awake costs about **65 mA**, against a screen-off idle
+  floor of about 3 mA (watch repository `battery-tests.md`). A screen-off
+  recording therefore runs at about 75 mA, some 5.5 h on the 417 mAh cell,
+  and almost all of it is the application processor, not the GPS. That is
+  what batching in the sensor hub (below) could remove.
+- Earlier numbers, on a floor of about 60 mA since fixed (`battery-tests.md`,
+  runs 5, 7 and 8): the always-on receiver and HAL reader 7 to 10 mA, in line
+  with the above; a recorded run with GPS, heart rate and the screen on
+  104 mA mean.
 
 ## Batched location (FLP)
 
@@ -247,3 +257,4 @@ NMEA and UBX captures contain the watch's position: keep them out of git
   series: cold start median 6.0 s instead of 155.1 s; `gps-nmea-daemon`
   injects by default and logs every start.
 - 2026-11-29: the vendor FLP HAL found (`flp.default.so`), a probe written.
+- 2026-11-29: power: GPS about 10 mA, staying awake about 65 mA.

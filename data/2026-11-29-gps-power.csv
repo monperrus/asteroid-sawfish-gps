@@ -1,0 +1,5 @@
+leg,start_utc,minutes,charge_mah_delta,mean_ma,min_ma,max_ma,capacity_end
+awake,2026-11-29T12:00:13Z,20,23,68,47,210,
+gps,2026-11-29T12:20:47Z,20,27,78,48,176,
+awake,2026-11-29T12:41:22Z,20,21,61,50,148,
+gps,2026-11-29T13:01:55Z,20,23,72,51,172,
