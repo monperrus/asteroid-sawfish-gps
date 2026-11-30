@@ -340,6 +340,8 @@ needs `python3-core`.
 | `tools/inject-series.sh` | the pre-registered injection series: one lead-in cold run, then 5 pairs of `cold --inject` / `cold` |
 | `tools/gps-power.sh` | the power legs: awake, GPS, awake, GPS (20 min each by default), CSV per leg |
 | `tools/flp-probe.c` | drive the vendor FLP HAL: `info`, `batch PERIOD_S SECONDS`; build with `arm-linux-gnueabihf-gcc -O2 -march=armv7-a -mfpu=neon -mfloat-abi=hard -pthread -o flp-probe flp-probe.c -ldl` |
+| `tools/flp-power.sh [MIN] [OUT]` | FLP power legs off USB: every 5 s, 5 s with wake-on-full, 30 s; CSV per leg (coulomb counter, suspended %, fixes) |
+| `tools/flp-psm.sh [MIN] [OUT] [GRACE_S]` | outdoor FLP legs at 5 s, control then receiver power save; waits for the unplug, then GRACE_S to get outside; every scripted wait under a timed wakelock (`sleep` stops in suspend) |
 | `tools/shd-proxy.py` | log the traffic on one of `shd`'s sockets for N seconds (moves the socket aside and restores it) |
 | `tools/decode-shd-capture.py` | decode such a capture with pyubx2; positions are never printed |
 
