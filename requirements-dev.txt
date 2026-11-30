@@ -1,4 +1,4 @@
-pyubx2==1.4.1
+pyubx2 @ git+https://github.com/monperrus/pyubx2@c4c4f2317b534a2fd2412eea6a7ea73b831f7c03  # cfg-pm2-v1: 44-byte CFG-PM2 v1, docs/shd-protocol.md
 pytest
 ruff
 mypy

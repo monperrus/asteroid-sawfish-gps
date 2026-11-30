@@ -24,6 +24,9 @@ A **u-blox M8**, polled with `UBX-MON-VER` (`tools/shd-ubx.py mon-ver`):
 | GNSS | GPS, GLONASS, Galileo, BeiDou; SBAS, IMES, QZSS |
 
 The vendor HAL's `/system/etc/u-blox.conf` agrees (`RECEIVER_GENERATION 8`).
+Frames sent to it must use the protocol 18.00 layouts. `CFG-PM2`, for
+example, is 44 bytes, not the 48 bytes of newer firmware; see
+`docs/shd-protocol.md`, "Frames for a protocol 18.00 receiver".
 The receiver keeps ephemeris, almanac, time and position through HAL stops
 and a sensor-hub power cycle, as if on a backup supply, so most sessions are
 hot starts.

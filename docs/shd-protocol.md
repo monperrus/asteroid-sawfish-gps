@@ -75,3 +75,26 @@ Decoded with pyubx2 (`tools/decode-shd-capture.py`): `CFG-PRT`, `CFG-PMS`,
 (AssistNow Autonomous, depending on `AGNSS_STRATEGY`, see the README),
 `MGA-INI-TIME-UTC` (the system time), and a `CFG-GNSS` poll. Its
 `delete_aiding_data` sends nothing; it never sends `CFG-RST`.
+The receiver ACKs every one of them except the second `CFG-PRT`, which it NAKs.
+
+## Frames for a protocol 18.00 receiver
+
+The receiver speaks UBX protocol 18.00 (`MON-VER`, README). Where a message
+has one layout per protocol version, use the one for 18.00, or the receiver
+answers ACK-NAK:
+
+- `CFG-PM2` is version `0x01`, 44 bytes (u-blox M8 Receiver Description
+  UBX-13003221, §32.11.21.1: protocols 15 to 23.01). The 48-byte layout
+  (version `0x02`, with `extintInactivityMs`) is NAKed. The HAL's own
+  `CFG-PM2` is 44 bytes. pyubx2 1.4.1 knows only the 48-byte layout and
+  builds it even with `version=1`; `requirements-dev.txt` therefore pins the
+  fork `monperrus/pyubx2` (branch `cfg-pm2-v1`), which selects the 44-byte
+  layout for `version=1` or a 44-byte payload.
+- Power save is accepted. Tested 2026-11-30 indoors, with no fix:
+  - 44-byte `CFG-PM2` (cyclic tracking, update 5 s, search 10 s) → ACK;
+  - `CFG-RXM lpMode=1` → ACK, and `NAV-PVT` then reports psmState 2
+    (acquisition);
+  - `lpMode=0` → ACK.
+
+  The HAL sends `lpMode=0` and its own `CFG-PM2` at every session start, so
+  the change lasts until the next session.
