@@ -279,6 +279,39 @@ remaining awake time needs a clean idle floor and clean awake legs. Caveats:
 19 %, and a status check over SSH at the start of the third leg. 162 and 176
 fixes in 15 min at 5 s (180 due, buffer 150) are not explained yet.
 
+### Receiver power save during a batch (first run)
+
+What `tools/flp-psm.sh` does:
+- two 10-min legs at 5 s, outdoors, no wakelock except 75 s at the start of
+  each leg;
+- in the second leg, 10 s after `start_batching`, it sends `CFG-PM2`
+  (44-byte v1, cyclic tracking, update 5 s, search 10 s) and
+  `CFG-RXM lpMode=1` through `shd`'s GPS handle;
+- `lpMode=0` at the end.
+
+2026-11-30, 21:56–22:18 CET; data:
+[data/2026-11-30-flp-psm.csv](data/2026-11-30-flp-psm.csv).
+
+| Leg, 10 min | Drain (coulomb counter) | Suspended | Fixes delivered |
+|---|---|---|---|
+| every 5 s | 36 mA (6 mAh) | 87 % | 143 |
+| every 5 s, receiver power save | 12 mA (2 mAh) | 89 % | 30 |
+
+Reading:
+- **Power save cuts the drain to about the idle floor (11 mA, see the watch
+  repo), and the fixes to about one per 20 s instead of one per 5 s.**
+- Fewer fixes alone don't explain the saving: the 30 s leg above (30 fixes
+  in 15 min) still drew 64 mA. The receiver itself has to duty-cycle.
+- No ACK was seen: with only FLP active, `shdgpsdata` carried 9 bytes in
+  60 s. The drop in drain and fixes is the evidence that the frames reached
+  the receiver.
+
+Preliminary:
+- one leg each, always in the same order;
+- 1 mAh resolution (±6 mA per 10-min leg);
+- the control's 36 mA is well below the morning's 60 mA, unexplained;
+- 143 fixes where 120 were due, the same excess as above.
+
 The fixes' timestamps are wrong: about 2000-01-01 plus the watch's uptime
 (946736372 s for a fix taken 2026-11-30 06:58 UTC). The sensor hub's clock is
 apparently never set on AsteroidOS; `shd` has commands to get and set it
