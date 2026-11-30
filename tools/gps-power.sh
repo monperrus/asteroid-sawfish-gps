@@ -24,7 +24,13 @@ trap 'exit 1' INT TERM HUP
 
 leg() {
     name=$1
-    if [ "$name" = gps ]; then systemctl start gps-nmea-daemon; else systemctl stop gps-nmea-daemon; fi
+    if [ "$name" = gps ]; then
+        systemctl start gps-nmea-daemon
+    else
+        systemctl stop gps-nmea-daemon
+        # a stopped session can leave the receiver on in the hub (README, Power)
+        python3 "$(dirname "$0")/shd-ubx.py" off > /dev/null
+    fi
     sleep 30   # let the switch settle before counting
     start=$(date -u +%FT%TZ)
     c0=$(cat $B/charge_now)
