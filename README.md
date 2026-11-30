@@ -208,29 +208,45 @@ alarms itself (`wakealarm_event`). `gps.default.so` hands the receiver over to
 it and back (`CUbxGpsState::startFlpProc` / `stopFlpProc`), so it must not
 run alongside `gps-nmea-daemon`. `shd` has a `shdflpdata` socket for it.
 
-Through libhybris the HAL opens and answers (2026-11-30): module "u-blox
-FusedLocation(GNSS) library / u-blox AE-POS", API 0.1, interface size 44
-bytes as declared, capabilities `0x1` (GNSS), batch size 150 fixes. But it
-delivers nothing yet. Batching GNSS every 5 s outdoors, every call succeeding
-(`start_batching`, `get_batched_location`, `flush_batched_locations`,
-`stop_batching`), returned 0 locations in all three runs:
+Through libhybris the HAL opens and answers: module "u-blox FusedLocation(GNSS)
+library / u-blox AE-POS", API 0.1, interface size 44 bytes as declared,
+capabilities `0x1` (GNSS), batch size 150 fixes.
 
-| Run | Application processor suspended | Fixes delivered |
-|---|---|---|
-| 600 s, no wakelock | 303 s | 0 |
-| 300 s, wakelock held (awake) | 0 s | 0 |
-| 300 s, `gps-nmea-daemon` running alongside, no wakelock | 112 s | 0 |
+**A race in the HAL.** Its read thread opens the connection to `shd`
+(`CGpsSHD::open`: `shdctl` and `shdflpdata`) only once it runs, after `init`
+has returned. `start_batching` sends its set-batch (handle `0x2d`, mode 15,
+1000) and activate commands through that connection; called right after
+`init`, it finds it closed, both fail, and the HAL reports success anyway.
+The first three runs (2026-11-30) therefore delivered 0 fixes, asleep, awake
+and with the GPS HAL alongside, and a capture of `shdctl` showed only the two
+flush commands (handle `0x2d`, command 11). `flp-probe` now waits 3 s after
+`init`; any client of this HAL must do the same.
 
-So sleep is not the cause: the HAL, as driven (power budget 0 mW, flags 0,
-no `FLP_BATCH_CALLBACK_ON_LOCATION_FIX`), does not batch. What it asks
-`shd` during a batch, and what comes back on `shdflpdata`, is the next thing
-to look at.
+**Batching works, also while the watch sleeps** (2026-11-30, outdoors, GNSS
+every 5 s):
+
+| Run | Suspended | Fixes delivered | Accuracy |
+|---|---|---|---|
+| 180 s, wakelock held | 0 s | 36, every 5 s | 5 to 9 m |
+| 600 s, no wakelock | 219 s (10 suspends) | 120, every 5 s, no gap over 6 s | 4 to 5 m |
+
+While awake the HAL takes a wakelock at every fix; while asleep the watch
+still wakes about every 60 s for 5 to 15 s (the HAL's wakelock callbacks
+cluster there), so it slept only 37 % of the time. Fewer wake-ups (a longer
+period, `FLP_BATCH_WAKEUP_ON_FIFO_FULL`) and the power cost against the awake
+GPS session are the next measurements.
+
+The fixes' timestamps are wrong: about 2000-01-01 plus the watch's uptime
+(946736372 s for a fix taken 2026-11-30 06:58 UTC). The sensor hub's clock is
+apparently never set on AsteroidOS; `shd` has commands to get and set it
+(`ProcessGetDateTime`, `ProcessDateTimeConifg`).
 
 `tools/flp-probe.c` drives the HAL through libhybris:
 `info` (capabilities, batch size) and `batch PERIOD_S SECONDS
 [--wakeup-on-full]`, which starts batching, holds no wakelock, sleeps on
 `CLOCK_BOOTTIME`, then collects the batch and prints each fix's own
-timestamp, age and accuracy, never its coordinates.
+timestamp, age and accuracy, never its coordinates. It waits 3 s after `init`
+(see the race above).
 
 ## Tools
 
@@ -275,3 +291,5 @@ NMEA and UBX captures contain the watch's position: keep them out of git
   injects by default and logs every start.
 - 2026-11-29: the vendor FLP HAL found (`flp.default.so`), a probe written.
 - 2026-11-29: power: GPS about 10 mA, staying awake about 65 mA.
+- 2026-11-30: FLP batching works once the HAL's start-up race is avoided,
+  also while the watch sleeps; its timestamps are on the hub's unset clock.

@@ -187,6 +187,15 @@ static FlpCallbacks callbacks = {
     sizeof(FlpCallbacks), on_location, on_acquire, on_release, on_thread, on_caps, on_status,
 };
 
+static void sleep_boottime(double seconds)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+    ts.tv_sec += (time_t)seconds;
+    while (clock_nanosleep(CLOCK_BOOTTIME, TIMER_ABSTIME, &ts, NULL) != 0)
+        ;
+}
+
 static const FlpLocationInterface *open_flp(void)
 {
     static const char *libs[] = {"libhardware.so.2", "libhardware.so", "libhybris-common.so.1", NULL};
@@ -223,16 +232,12 @@ static const FlpLocationInterface *open_flp(void)
     rc = flp->init(&callbacks);
     printf("init = %d\n", rc);
     fflush(stdout);
+    /* The HAL's read thread opens its connection to shd (CGpsSHD::open) only
+     * once it runs, after init returns; start_batching before that sends its
+     * set-batch and activate commands on a closed socket, which fail silently.
+     * Give the thread time to connect. */
+    sleep_boottime(3);
     return flp;
-}
-
-static void sleep_boottime(double seconds)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_BOOTTIME, &ts);
-    ts.tv_sec += (time_t)seconds;
-    while (clock_nanosleep(CLOCK_BOOTTIME, TIMER_ABSTIME, &ts, NULL) != 0)
-        ;
 }
 
 int main(int argc, char **argv)
