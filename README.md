@@ -174,6 +174,25 @@ before the resets): see the pre-registration's deviations.
 
 ## Power
 
+**A GPS session leaves the receiver on in the sensor hub.** The GPS HAL's
+client (`gps-smoketest`) dies on SIGTERM without stopping its session, and
+the hub then keeps the receiver on and streams to the application processor:
+the `mcu_commu` wakeup source fires about 8 times a second and the watch
+cannot sleep. Measured 2026-11-30: after the GPS work began the screen-off
+drain stayed at about 80 mA, suspended about 40 % of the time, against 24 mA
+and 99 % suspended the night before; four `gps-nmea-daemon` sessions in a row
+each left 7 to 8 wakeups/s behind them, and the deactivate command (`shdctl`,
+handle `0x25`, command 1; `tools/shd-ubx.py off`) brought it to 0. Since
+then `gps-nmea-daemon` (watch repository), `ttff.py` and `flp-probe` send it
+on exit.
+
+**The numbers below are therefore not what they claim.** Every "awake, no
+GPS" leg started right after `systemctl stop gps-nmea-daemon`, so the
+receiver was still on in the hub; "GPS about 10 mA" is the HAL reader and
+daemon on top of a running receiver, not the receiver. To be measured again
+with `shd-ubx.py off` before each leg without GPS.
+
+
 Measured 2026-11-29 12:00-13:22 UTC with `tools/gps-power.sh`: watch
 outdoors, off USB, screen off, untouched, Bluetooth tethering up, a wakelock
 held in every leg (as a recording must: without one the watch suspends and
@@ -184,12 +203,12 @@ the GPS delivers nothing). Data: [data/2026-11-29-gps-power.csv](data/2026-11-29
 | awake, no GPS | 68 mA, 61 mA | 23, 21 mAh (69, 63 mA) |
 | awake, `gps-nmea-daemon` tracking | 78 mA, 72 mA | 27, 23 mAh (81, 69 mA) |
 
-- The receiver and the HAL reader cost about **10 mA** (both pairs).
-- Keeping the watch awake costs about **65 mA**, against a screen-off idle
-  floor of about 3 mA (watch repository `battery-tests.md`). A screen-off
-  recording therefore runs at about 75 mA, some 5.5 h on the 417 mAh cell,
-  and almost all of it is the application processor, not the GPS. That is
-  what batching in the sensor hub (below) could remove.
+- Difference between the legs about **10 mA**: the HAL reader and
+  `gps-nmea-daemon`, the receiver being on in both (see above).
+- An awake watch with the receiver on in the hub: about **65 mA**; a
+  screen-off recording about 75 mA, some 5.5 h on the 417 mAh cell. The
+  idle floor is about 3 mA with the modem off (watch repository
+  `battery-tests.md`), 24 mA with it online (night of 2026-11-29).
 - Earlier numbers, on a floor of about 60 mA since fixed (`battery-tests.md`,
   runs 5, 7 and 8): the always-on receiver and HAL reader 7 to 10 mA, in line
   with the above; a recorded run with GPS, heart rate and the screen on
@@ -231,10 +250,12 @@ every 5 s):
 | 600 s, no wakelock | 219 s (10 suspends) | 120, every 5 s, no gap over 6 s | 4 to 5 m |
 
 While awake the HAL takes a wakelock at every fix; while asleep the watch
-still wakes about every 60 s for 5 to 15 s (the HAL's wakelock callbacks
-cluster there), so it slept only 37 % of the time. Fewer wake-ups (a longer
-period, `FLP_BATCH_WAKEUP_ON_FIFO_FULL`) and the power cost against the awake
-GPS session are the next measurements.
+still woke about every 60 s for 5 to 15 s and slept only 37 % of the time.
+But these runs, and three 20-min power legs (every 5 s, every 5 s with
+`FLP_BATCH_WAKEUP_ON_FIFO_FULL`, every 30 s: 84, 87 and 81 mA, 39 to 41 %
+suspended), all ran with the receiver left on in the hub by an earlier GPS
+session (see Power), whose stream woke the watch on its own. To be measured
+again from a clean hub.
 
 The fixes' timestamps are wrong: about 2000-01-01 plus the watch's uptime
 (946736372 s for a fix taken 2026-11-30 06:58 UTC). The sensor hub's clock is

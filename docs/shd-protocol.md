@@ -29,7 +29,10 @@ Everything below was observed on a sawfish running AsteroidOS 2.2-nightly
 | 144 | u32 | payload length |
 
 Commands seen for the GPS handle: `0` activate (the HAL sends one at session
-start), `1` deactivate, `4` set parameter. For set parameter the payload is
+start), `1` deactivate, `4` set parameter. Deactivate takes no payload (length
+0) and works from any client: it switches the receiver off in the hub. A HAL
+client that dies without ending its session never sends it, and the receiver
+then stays on (see the README, "Power"). For set parameter the payload is
 the byte `0x01` followed by one complete UBX frame, and the length at offset
 144 is `1 + frame length`. A record whose length field is 0 is acknowledged
 but nothing is forwarded: shd copies exactly that many payload bytes.

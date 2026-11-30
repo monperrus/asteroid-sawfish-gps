@@ -28,7 +28,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <time.h>
+#include <unistd.h>
 
 struct hw_module_t;
 struct hw_device_t;
@@ -187,6 +190,28 @@ static FlpCallbacks callbacks = {
     sizeof(FlpCallbacks), on_location, on_acquire, on_release, on_thread, on_caps, on_status,
 };
 
+/* Ask shd to deactivate a sensor handle in the hub (command 1). The HALs do
+ * not always do it themselves: a GPS HAL client that dies leaves the receiver
+ * streaming to the AP; run after FLP too, as nobody knows whether it does. */
+static void hub_deactivate(uint32_t handle)
+{
+    unsigned char rec[1044] = {0}, ack[1048];
+    uint32_t head[4] = {1044, handle, 0, 1};
+    memcpy(rec, head, sizeof head);
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    struct sockaddr_un sa = {.sun_family = AF_UNIX};
+    strncpy(sa.sun_path, "/dev/socket/shdctl", sizeof sa.sun_path - 1);
+    if (fd >= 0 && connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0 &&
+        write(fd, rec, sizeof rec) == (ssize_t)sizeof rec) {
+        ssize_t n = read(fd, ack, sizeof ack);
+        printf("hub deactivate 0x%x: ack %zd bytes\n", handle, n);
+    } else {
+        printf("hub deactivate 0x%x: failed\n", handle);
+    }
+    if (fd >= 0)
+        close(fd);
+}
+
 static void sleep_boottime(double seconds)
 {
     struct timespec ts;
@@ -248,6 +273,8 @@ int main(int argc, char **argv)
         printf("batch_size %d\n", flp->get_batch_size());
         sleep_boottime(2);
         flp->cleanup();
+        hub_deactivate(0x2d);
+        hub_deactivate(0x25);
         return 0;
     }
     if (argc >= 4 && strcmp(argv[1], "batch") == 0) {
@@ -275,6 +302,8 @@ int main(int argc, char **argv)
         sleep_boottime(10);
         printf("STOP stop_batching = %d delivered=%d\n", flp->stop_batching(1), delivered);
         flp->cleanup();
+        hub_deactivate(0x2d);
+        hub_deactivate(0x25);
         write_sys("/sys/power/wake_unlock", "flp-probe");
         return 0;
     }

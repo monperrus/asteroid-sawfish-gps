@@ -4,6 +4,12 @@
     shd-ubx.py mon-ver                 poll the receiver's version (harmless)
     shd-ubx.py reset hot|warm|cold     UBX-CFG-RST, controlled GNSS-only software reset
     shd-ubx.py raw HEX                 any complete UBX frame (b562...)
+    shd-ubx.py off                     deactivate the GPS in the sensor hub (handle 0x25)
+
+`off` matters: a GPS HAL client that dies without stopping its session (a
+killed gps-smoketest, `ttff.py`, `gps-nmea-daemon` before 2026-11-30) leaves
+the receiver on in the hub, which then wakes the application processor about
+8 times a second (`mcu_commu`) and keeps the watch from sleeping.
 
 shd's control socket /dev/socket/shdctl takes fixed 1044-byte records
 (see docs/shd-protocol.md):
@@ -54,6 +60,17 @@ def record(frame: bytes) -> bytes:
     return bytes(rec)
 
 
+def deactivate(handle: int = GPS_HANDLE) -> bytes:
+    """Send shd the deactivate command (1) for a sensor handle; returns the acknowledgement."""
+    rec = bytearray(RECORD)
+    struct.pack_into("<IIII", rec, 0, RECORD, handle, 0, 1)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.connect("/dev/socket/shdctl")
+        s.sendall(bytes(rec))
+        s.settimeout(3)
+        return s.recv(2048)
+
+
 def send(frame: bytes) -> bytes:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.connect("/dev/socket/shdctl")
@@ -66,6 +83,10 @@ def main(argv: list[str]) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip())
         return 0 if argv else 2
+    if argv[0] == "off":
+        ack = deactivate()
+        print(f"deactivated handle {GPS_HANDLE:#x}; shd acknowledged {len(ack)} bytes")
+        return 0
     if argv[0] == "mon-ver":
         frame = ubx(0x0A, 0x04)
     elif argv[0] == "reset" and len(argv) == 2 and argv[1] in RESET_MASKS:

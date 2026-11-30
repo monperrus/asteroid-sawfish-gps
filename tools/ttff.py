@@ -35,6 +35,7 @@ gps-nmea-daemon first: one HAL user at a time.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import re
 import subprocess
@@ -151,6 +152,9 @@ def run(a: argparse.Namespace) -> int:
             proc.kill()
         if mounted:
             subprocess.run(["umount", CONF], check=False)
+        # the HAL reader leaves the receiver on in the hub when terminated
+        with contextlib.suppress(OSError):
+            shd_ubx.deactivate()
     if result == "timeout" and reset_at is None:
         # no fix before the reset: the reset was never sent, nothing was measured
         result, ttff = "no-initial-fix", ""
