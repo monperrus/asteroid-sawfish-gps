@@ -317,9 +317,19 @@ The fixes' timestamps are wrong: about 2000-01-01 plus the watch's uptime
 sensor hub's clock, which starts at 2000-01-01 when the hub powers up and
 which nothing sets on AsteroidOS. `tools/shd-time.py get|set` reads and sets
 it through `shd` (commands `0x1a` and `9`, `docs/shd-protocol.md`, "The hub's
-clock"); `systemd/shd-time.timer` sets it at every boot. Get and set work on the
-watch (2026-12-01: hub at 2000-01-01 02:32 before, within 1 s of UTC after);
-FLP fixes taken after a set are still to be checked outdoors.
+clock"); `systemd/shd-time.timer` sets it 30 s after every boot, after every change
+of the system clock, and every 6 h; it has been installed and enabled on the
+watch since 2026-12-01. Get and set work on the watch (2026-12-01: hub at
+2000-01-01 02:32 before, within 1 s of UTC after); FLP fixes taken after a
+set are still to be checked outdoors.
+
+Check it on the watch:
+
+```
+systemctl is-enabled shd-time.timer      # enabled
+systemctl list-timers shd-time.timer     # next run within 6 h
+python3 /usr/local/bin/shd-time.py get   # within 1 s of the system clock
+```
 
 `tools/flp-probe.c` drives the HAL through libhybris:
 `info` (capabilities, batch size) and `batch PERIOD_S SECONDS
