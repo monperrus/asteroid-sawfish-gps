@@ -425,6 +425,37 @@ Reading:
   time; the CSV holds wall times from the legs' start times and the end of
   the run.
 
+### The HAL's duty cycle outdoors
+
+At a client period of 60 s the HAL switches the hub's FLP off between fixes
+(`docs/shd-protocol.md`, "The hub's batched location"). `tools/flp-timeline.sh
+60 1200` recorded it outdoors, off USB, 2026-12-01 21:35–21:55 CET, from shd's
+and the HAL's logs (`/system/bin/logcat`); data:
+[data/2026-12-01-flp-hal-dutycycle.csv](data/2026-12-01-flp-hal-dutycycle.csv)
+(on and off time per cycle, nothing else).
+
+- 22 cycles in 20.3 min, 22 fixes: on 3.8 to 35.4 s (median 16.0 s), off
+  40.0 to 41.5 s; the receiver on 29 % of the time.
+- The HAL switches off at the first report that holds a location. Reports
+  come every 8 s, so a fix waits up to 8 s for one.
+- 15 mAh in 1221 s, **44 mA**; suspended 67 %. Hub: 298 messages
+  (0.24 per second, against 0.4 with the FLP on all the time) and only 16
+  wakeups of the suspended watch.
+- Per mAh: 1.5 fixes, against 1.25 (ON/OFF leg 1) and 3.2 (cyclic leg 2).
+
+Reading:
+- The hub's wakes do not explain the 33 % awake: 16 hub wakeups, plus the
+  HAL's 44 timer wakes (switching on and off), add up to about 60 wakes,
+  each followed by about 6 s awake on average. What keeps the watch up after
+  a wake is the open cost, not the hub.
+- Confound: the session that waited for the end of the run logged in over
+  ssh once a minute (20 logins, journal), and each login wakes the watch.
+  The same holds for the ON/OFF series above (its end was polled the same
+  way; the journal no longer covers it). Their drains include that.
+- An own client that switches off at the first fix (batch 1, no 8 s wait)
+  would shorten the on time, at most by the 8 s grid. While the cost per
+  wake dominates, that is not worth building yet.
+
 Not yet measured: the drain over a day.
 
 Install (root on the watch): `flp-probe` and `gps-track.py` in
@@ -441,6 +472,7 @@ needs `python3-core`.
 | Tool | What |
 |---|---|
 | `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
+| `tools/flp-timeline.sh PERIOD SECONDS OUT [GRACE_S]` | one HAL FLP session off USB, with the HAL's on/off events from logcat, hub messages, drain and suspended % |
 | `tools/shd-flp.py run [--period-ms] [--batch] [--mode] [--seconds]` | drive the hub's FLP handle `0x2d` without the HAL and count its reports and `mcu_commu` messages (sizes only, never contents); `off` switches it off |
 | `tools/shd-time.py` | read (`get`) or set (`set`) the sensor hub's clock, which stamps the FLP fixes; `systemd/shd-time.{service,timer}` set it at boot (install as root: script in `/usr/local/bin`, units in `/etc/systemd/system`, then `systemctl enable --now shd-time.timer`) |
 | `tools/gps-track.py` | all-day recorder: `flp-probe track` + receiver power save, one GPX per day (see "All-day track") |
