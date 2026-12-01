@@ -365,10 +365,25 @@ Each service run is one `<trkseg>`; the file is valid GPX after every
 append. `--mode cyclic` uses the cyclic-tracking frame of the runs above
 instead.
 
-Status: runs on the watch (start, collections, clean stop; indoors, no
-fixes). Waking from suspend, the drain over a day and ON/OFF against cyclic
-tracking (pre-registered: `prereg/2026-12-01-flp-onoff-60s.md`) are not yet
-measured.
+Checked on the watch, 2026-12-01, indoors (no fix):
+- the receiver ACKs the ON/OFF `CFG-PM2` and `CFG-RXM lpMode=1` in a plain
+  HAL session, and NAV-PVT then reports psmState 2;
+- on USB: start, a collection every COLLECT_S, a clean stop that collects
+  once more and switches the GPS off in the hub;
+- off USB for 928 s: collections every 306 s with a 300 s setting (the
+  alarm woke the suspended watch at least once; the hub woke it more often,
+  see below); 8 mAh, about 31 mA, with the receiver searching all the time.
+
+**The hub wakes the watch about every 8 s** while the GPS is on in the hub:
+`mcu_commu` took 341 messages and 122 wakeups in those 928 s, and none with
+the GPS off. Only a few of those messages reach a client (`shdflpdata`);
+shd drops the rest. Switching off the receiver's NMEA, NAV-STATUS and
+NAV-PVT output does not stop them (sawfish-shd README, "Hub traffic during
+a GPS session"). This is the likely reason for the 64–65 % suspended in the
+second power-save run above, and the main open cost of the all-day track.
+
+Not yet measured: outdoors with fixes, the drain over a day, ON/OFF against
+cyclic tracking (pre-registered: `prereg/2026-12-01-flp-onoff-60s.md`).
 
 Install (root on the watch): `flp-probe` and `gps-track.py` in
 `/home/ceres/.local/bin`, `systemd/gps-track.service` in
