@@ -1,0 +1,10 @@
+[Unit]
+Description=Set the sensor hub's clock at boot, after every clock change and every 6 h
+
+[Timer]
+OnBootSec=30
+OnClockChange=true
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target

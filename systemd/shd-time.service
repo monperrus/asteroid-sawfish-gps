@@ -1,0 +1,7 @@
+[Unit]
+Description=Set the sensor hub's clock from the system clock (FLP timestamps)
+Documentation=https://github.com/monperrus/asteroid-sawfish-gps/blob/main/docs/shd-protocol.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/shd-time.py set --wait 120

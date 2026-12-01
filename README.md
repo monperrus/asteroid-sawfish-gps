@@ -313,9 +313,12 @@ Preliminary:
 - 143 fixes where 120 were due, the same excess as above.
 
 The fixes' timestamps are wrong: about 2000-01-01 plus the watch's uptime
-(946736372 s for a fix taken 2026-11-30 06:58 UTC). The sensor hub's clock is
-apparently never set on AsteroidOS; `shd` has commands to get and set it
-(`ProcessGetDateTime`, `ProcessDateTimeConifg`).
+(946736372 s for a fix taken 2026-11-30 06:58 UTC). They are stamped with the
+sensor hub's clock, which starts at 2000-01-01 when the hub powers up and
+which nothing sets on AsteroidOS. `tools/shd-time.py get|set` reads and sets
+it through `shd` (commands `0x1a` and `9`, `docs/shd-protocol.md`, "The hub's
+clock"); `systemd/shd-time.timer` sets it at every boot. Not yet tried on the
+watch.
 
 `tools/flp-probe.c` drives the HAL through libhybris:
 `info` (capabilities, batch size) and `batch PERIOD_S SECONDS
@@ -333,6 +336,7 @@ needs `python3-core`.
 | Tool | What |
 |---|---|
 | `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
+| `tools/shd-time.py` | read (`get`) or set (`set`) the sensor hub's clock, which stamps the FLP fixes; `systemd/shd-time.{service,timer}` set it at boot (install as root: script in `/usr/local/bin`, units in `/etc/systemd/system`, then `systemctl enable --now shd-time.timer`) |
 | `tools/ttff.py` | one time-to-first-fix measurement, CSV line out; `--inject` injects broadcast ephemeris after the reset |
 | `tools/brdc-fetch.py` | download today's public GPS broadcast ephemeris (BKG, IGS data), cache it, print its path |
 | `tools/mga-eph.py` | RINEX broadcast ephemeris to `MGA-INI-TIME-UTC`, `MGA-INI-POS-LLH`, `MGA-GPS-EPH` frames, one hex line each |
