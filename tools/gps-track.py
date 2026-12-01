@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""All-day GPS recorder: FLP batches with receiver power save, one GPX file per day (root, on the watch).
+
+    gps-track.py [--period S] [--collect S] [--dir DIR] [--mode onoff|cyclic]
+
+Runs `flp-probe track PERIOD COLLECT`, which starts batching in the sensor hub
+and wakes the watch every COLLECT seconds (default 1800) to hand over the
+fixes. After the start and after every collection this script sends the
+receiver's power-save configuration through shd (CFG-PM2, then CFG-RXM
+lpMode=1): the HAL resets it at its own start, and in FLP mode no ACK is
+visible, so it is simply sent again. Between collections the application
+processor is free to sleep.
+
+Fixes go to DIR/YYYY-MM-DD.gpx (default /home/ceres/gps-track; the fix's
+local date), owner root, group ceres, mode 0640. Each run of the service is
+one <trkseg>. The file is valid GPX after every append: the closing tags are
+rewritten each time, so a crash or a power loss leaves a readable file.
+A file that does not end with them is renamed *.broken-N and a new one begun.
+
+Positions stay on the watch: nothing here sends them anywhere.
+"""
+
+from __future__ import annotations
+
+import argparse
+import grp
+import os
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+PROBE = "/home/ceres/.local/bin/flp-probe"
+# CFG-PM2 version 1 (44 bytes, protocol 18.00); see docs/shd-protocol.md
+PM2 = {
+    # ON/OFF: receiver off between fixes; one fix per 60 s, search 120 s
+    "onoff": "b562063b2c00010000000014000060ea0000c0d4010000000000000000000000000000000000000000000000000000000000615d",
+    # cyclic tracking: update 5 s, search 10 s
+    "cyclic": "b562063b2c00010000000014020088130000102700000000000000000000000000000000000000000000000000000000000056d3",
+}
+RXM_PSM = "b5620611020000011a82"  # CFG-RXM lpMode=1
+HEAD = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<gpx version="1.1" creator="gps-track" xmlns="http://www.topografix.com/GPX/1/1">\n'
+    "<trk><name>{name}</name>\n"
+)
+SEG = "<trkseg>\n"
+TAIL = "</trkseg>\n</trk>\n</gpx>\n"
+TRK_END = "</trk>\n</gpx>\n"
+
+
+@dataclass(frozen=True)
+class Fix:
+    utc_ms: int
+    lat: float
+    lon: float
+    alt: float
+    acc: float
+
+    def trkpt(self) -> str:
+        t = datetime.fromtimestamp(self.utc_ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return (
+            f'<trkpt lat="{self.lat:.7f}" lon="{self.lon:.7f}"><ele>{self.alt:.1f}</ele>'
+            f"<time>{t}</time><extensions><acc>{self.acc:.1f}</acc></extensions></trkpt>\n"
+        )
+
+
+def parse_loc(line: str) -> Fix | None:
+    """`LOC <utc_ms> <lat> <lon> <alt> <acc> <flags>` from flp-probe track; None for other lines."""
+    f = line.split()
+    if len(f) < 6 or f[0] != "LOC":
+        return None
+    try:
+        return Fix(int(f[1]), float(f[2]), float(f[3]), float(f[4]), float(f[5]))
+    except ValueError:
+        return None
+
+
+def _ends_with(path: Path, text: str) -> bool:
+    size = path.stat().st_size
+    if size < len(text):
+        return False
+    with path.open("rb") as fh:
+        fh.seek(size - len(text))
+        return fh.read() == text.encode()
+
+
+def _truncate_tail(path: Path, n: int) -> None:
+    with path.open("r+b") as fh:
+        fh.truncate(path.stat().st_size - n)
+
+
+def _write(path: Path, text: str) -> None:
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def open_segment(path: Path) -> None:
+    """Start a new <trkseg> in the day's file, creating or repairing it as needed."""
+    if path.exists() and path.stat().st_size and not _ends_with(path, TAIL):
+        n = 1
+        while path.with_name(f"{path.name}.broken-{n}").exists():
+            n += 1
+        path.rename(path.with_name(f"{path.name}.broken-{n}"))
+    if not path.exists() or not path.stat().st_size:
+        _write(path, HEAD.format(name=path.stem) + SEG + TAIL)
+        return
+    _truncate_tail(path, len(TRK_END))
+    _write(path, SEG + TAIL)
+
+
+def append_fixes(path: Path, fixes: list[Fix]) -> None:
+    if not fixes:
+        return
+    _truncate_tail(path, len(TAIL))
+    _write(path, "".join(f.trkpt() for f in fixes) + TAIL)
+
+
+def local_day(utc_ms: int) -> str:
+    return datetime.fromtimestamp(utc_ms / 1000).strftime("%Y-%m-%d")
+
+
+class Recorder:
+    """Routes fixes to the day's file, one segment per run and file, never the same fix twice."""
+
+    def __init__(self, directory: Path, group: int | None = None) -> None:
+        self.dir = directory
+        self.group = group
+        self.opened: set[str] = set()
+        self.last_ms = 0
+
+    def add(self, fixes: list[Fix]) -> int:
+        by_day: dict[str, list[Fix]] = {}
+        for f in sorted(set(fixes), key=lambda f: f.utc_ms):
+            if f.utc_ms <= self.last_ms:
+                continue
+            self.last_ms = f.utc_ms
+            by_day.setdefault(local_day(f.utc_ms), []).append(f)
+        for day, day_fixes in by_day.items():
+            path = self.dir / f"{day}.gpx"
+            if day not in self.opened:
+                new = not path.exists()
+                open_segment(path)
+                self.opened.add(day)
+                if new:
+                    os.chmod(path, 0o640)
+                    if self.group is not None:
+                        os.chown(path, -1, self.group)
+            append_fixes(path, day_fixes)
+        return sum(len(v) for v in by_day.values())
+
+
+def shd_send(frame_hex: str) -> None:
+    """One UBX frame to the receiver through shd (same record as shd-ubx.py raw)."""
+    frame = bytes.fromhex(frame_hex)
+    payload = b"\x01" + frame
+    rec = bytearray(0x414)
+    struct.pack_into("<IIII", rec, 0, 0x414, 0x25, 0, 4)
+    rec[16 : 16 + len(payload)] = payload
+    struct.pack_into("<I", rec, 144, len(payload))
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(5)
+        s.connect("/dev/socket/shdctl")
+        s.sendall(bytes(rec))
+        s.recv(2048)
+
+
+def send_power_save(pm2: str, first: bool) -> None:
+    # at the start the HAL is still sending its own configuration: wait for it
+    # (flp-probe holds a 30 s wakelock after START and after each collection)
+    time.sleep(10 if first else 1)
+    try:
+        shd_send(pm2)
+        time.sleep(2)
+        shd_send(RXM_PSM)
+    except OSError as e:
+        log(f"power-save frames not sent: {e}")
+
+
+def log(msg: str) -> None:
+    print(msg, file=sys.stderr, flush=True)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description="All-day GPS recorder (FLP + receiver power save, GPX per day)")
+    ap.add_argument("--period", type=float, default=60, help="FLP batch period, s (default 60)")
+    ap.add_argument("--collect", type=float, default=1800, help="collection interval, s (default 1800)")
+    ap.add_argument("--dir", type=Path, default=Path("/home/ceres/gps-track"))
+    ap.add_argument("--mode", choices=sorted(PM2), default="onoff", help="receiver power save (default onoff)")
+    ap.add_argument("--probe", default=PROBE)
+    a = ap.parse_args(argv)
+    a.dir.mkdir(parents=True, exist_ok=True)
+    try:
+        group: int | None = grp.getgrnam("ceres").gr_gid
+    except KeyError:
+        group = None
+    rec = Recorder(a.dir, group)
+    child = subprocess.Popen(
+        [a.probe, "track", str(a.period), str(a.collect)], stdout=subprocess.PIPE, text=True, bufsize=1
+    )
+    stopping = False
+
+    def on_term(*_: object) -> None:
+        nonlocal stopping
+        stopping = True
+        child.send_signal(signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, on_term)
+    pending: list[Fix] = []
+    assert child.stdout is not None
+    for line in child.stdout:
+        fix = parse_loc(line)
+        if fix:
+            pending.append(fix)
+        elif line.startswith("START"):
+            log(line.strip())
+            send_power_save(PM2[a.mode], first=True)
+        elif line.startswith("COLLECTED"):
+            written = rec.add(pending)
+            log(f"{line.strip()} written={written}")
+            pending.clear()
+            if not stopping:
+                send_power_save(PM2[a.mode], first=False)
+        elif line.startswith(("STOP", "hub ")):
+            log(line.strip())
+    rec.add(pending)
+    return child.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

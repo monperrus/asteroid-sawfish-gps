@@ -349,6 +349,32 @@ python3 /usr/local/bin/shd-time.py get   # within 1 s of the system clock
 timestamp, age and accuracy, never its coordinates. It waits 3 s after `init`
 (see the race above).
 
+## All-day track
+
+`tools/gps-track.py` records fixes all day while the watch sleeps:
+- the sensor hub batches one fix per 60 s (FLP);
+- the receiver runs in ON/OFF power save, switched off between fixes
+  (`CFG-PM2` v1, update 60 s, search 120 s, then `CFG-RXM lpMode=1`);
+  the receiver ACKs both frames (checked 2026-12-01 in a plain session);
+- `flp-probe track` wakes the watch every 30 min with an alarm
+  (`CLOCK_BOOTTIME_ALARM`), hands over the batch, and the script writes it to
+  `/home/ceres/gps-track/YYYY-MM-DD.gpx` (root:ceres, 0640) and sends the
+  power-save frames again, since in FLP mode their effect is not visible.
+
+Each service run is one `<trkseg>`; the file is valid GPX after every
+append. `--mode cyclic` uses the cyclic-tracking frame of the runs above
+instead.
+
+Status: runs on the watch (start, collections, clean stop; indoors, no
+fixes). Waking from suspend, the drain over a day and ON/OFF against cyclic
+tracking (pre-registered: `prereg/2026-12-01-flp-onoff-60s.md`) are not yet
+measured.
+
+Install (root on the watch): `flp-probe` and `gps-track.py` in
+`/home/ceres/.local/bin`, `systemd/gps-track.service` in
+`/etc/systemd/system`; then `systemctl enable --now gps-track`. It stops
+`gps-nmea-daemon` (`Conflicts=`).
+
 ## Tools
 
 All run on the watch as root, except `decode-shd-capture.py` (host, needs
@@ -359,13 +385,14 @@ needs `python3-core`.
 |---|---|
 | `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
 | `tools/shd-time.py` | read (`get`) or set (`set`) the sensor hub's clock, which stamps the FLP fixes; `systemd/shd-time.{service,timer}` set it at boot (install as root: script in `/usr/local/bin`, units in `/etc/systemd/system`, then `systemctl enable --now shd-time.timer`) |
+| `tools/gps-track.py` | all-day recorder: `flp-probe track` + receiver power save, one GPX per day (see "All-day track") |
 | `tools/ttff.py` | one time-to-first-fix measurement, CSV line out; `--inject` injects broadcast ephemeris after the reset |
 | `tools/brdc-fetch.py` | download today's public GPS broadcast ephemeris (BKG, IGS data), cache it, print its path |
 | `tools/mga-eph.py` | RINEX broadcast ephemeris to `MGA-INI-TIME-UTC`, `MGA-INI-POS-LLH`, `MGA-GPS-EPH` frames, one hex line each |
 | `tools/aop-series.sh` | the pre-registered AssistNow Autonomous series: warm-up, then 15 `ttff.py` runs |
 | `tools/inject-series.sh` | the pre-registered injection series: one lead-in cold run, then 5 pairs of `cold --inject` / `cold` |
 | `tools/gps-power.sh` | the power legs: awake, GPS, awake, GPS (20 min each by default), CSV per leg |
-| `tools/flp-probe.c` | drive the vendor FLP HAL: `info`, `batch PERIOD_S SECONDS`; build with `arm-linux-gnueabihf-gcc -O2 -march=armv7-a -mfpu=neon -mfloat-abi=hard -pthread -o flp-probe flp-probe.c -ldl` |
+| `tools/flp-probe.c` | drive the vendor FLP HAL: `info`, `batch PERIOD_S SECONDS`, `track PERIOD_S COLLECT_S` (prints coordinates, for `gps-track.py`); build with `arm-linux-gnueabihf-gcc -O2 -march=armv7-a -mfpu=neon -mfloat-abi=hard -pthread -o flp-probe flp-probe.c -ldl` |
 | `tools/flp-power.sh [MIN] [OUT]` | FLP power legs off USB: every 5 s, 5 s with wake-on-full, 30 s; CSV per leg (coulomb counter, suspended %, fixes) |
 | `tools/flp-psm.sh [MIN] [OUT] [GRACE_S]` | outdoor FLP legs at 5 s, control then receiver power save; waits for the unplug, then GRACE_S to get outside; every scripted wait under a timed wakelock (`sleep` stops in suspend) |
 | `tools/shd-proxy.py` | log the traffic on one of `shd`'s sockets for N seconds (moves the socket aside and restores it) |

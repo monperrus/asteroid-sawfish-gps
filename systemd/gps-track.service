@@ -1,0 +1,14 @@
+[Unit]
+Description=All-day GPS track: FLP batches with receiver power save, GPX per day
+Documentation=https://github.com/monperrus/asteroid-sawfish-gps#all-day-track
+After=shd-time.service
+Conflicts=gps-nmea-daemon.service
+
+[Service]
+ExecStart=/usr/bin/python3 /home/ceres/.local/bin/gps-track.py
+Restart=on-failure
+RestartSec=60
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

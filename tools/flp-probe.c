@@ -5,6 +5,7 @@
  *
  *   flp-probe info
  *   flp-probe batch PERIOD_S SECONDS [--wakeup-on-full]
+ *   flp-probe track PERIOD_S COLLECT_S
  *
  * Root, on the watch, with gps-nmea-daemon stopped (FLP and the GPS HAL hand
  * the receiver to each other). `batch` starts GNSS batching at PERIOD_S, holds
@@ -12,8 +13,17 @@
  * absolute clock_nanosleep, so the watch may suspend), then asks for the
  * batch and flushes. Every location callback prints one line per fix:
  * arrival BOOTTIME and REALTIME, the fix's own UTC timestamp, accuracy,
- * sources, flags; never coordinates. Wakelock requests from the HAL are
+ * sources, flags; in `batch` mode never coordinates. Wakelock requests from the HAL are
  * logged and honoured through /sys/power/wake_lock.
+ *
+ * `track` is for the all-day recorder (tools/gps-track.py), which reads its
+ * stdout through a pipe: it starts batching once, then every COLLECT_S wakes
+ * the watch with an alarm (CLOCK_BOOTTIME_ALARM, so a suspended watch wakes),
+ * flushes the batch and prints one `LOC` line per fix, with coordinates:
+ *   LOC <utc_ms> <lat> <lon> <alt_m> <acc_m> <flags>
+ * then `COLLECTED n=<fixes>`. `START` and every `COLLECTED` come with a 30 s
+ * timed wakelock, the recorder's window to send frames through shd. SIGTERM
+ * collects once more, stops batching and switches the GPS off in the hub.
  *
  * The Android structs (hardware/fused_location.h, hardware/hardware.h) are
  * declared here for the 32-bit ARM ABI, as in sensorfw-batching/hal-probe.c.
@@ -23,7 +33,9 @@
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,6 +130,8 @@ struct flp_device_t {
 
 static pthread_mutex_t out = PTHREAD_MUTEX_INITIALIZER;
 static int delivered;
+static int track_mode; /* print coordinates (LOC lines) instead of FIX lines */
+static volatile sig_atomic_t stop_requested;
 
 static double clk(clockid_t c)
 {
@@ -139,11 +153,18 @@ static void on_location(int32_t n, FlpLocation **locs)
 {
     pthread_mutex_lock(&out);
     double boot = clk(CLOCK_BOOTTIME), real = clk(CLOCK_REALTIME);
-    printf("CB location n=%d boot=%.1f real=%.1f\n", n, boot, real);
+    if (!track_mode)
+        printf("CB location n=%d boot=%.1f real=%.1f\n", n, boot, real);
     for (int i = 0; i < n; i++) {
         const FlpLocation *l = locs[i];
         if (!l)
             continue;
+        if (track_mode) {
+            printf("LOC %lld %.7f %.7f %.1f %.1f 0x%x\n", (long long)l->timestamp, l->latitude,
+                   l->longitude, l->altitude, l->accuracy, l->flags);
+            delivered++;
+            continue;
+        }
         /* the fix's own time, and how old it is on arrival; no coordinates */
         printf("FIX ts=%.3f age=%.1f acc=%.1f src=0x%x flags=0x%x\n", l->timestamp / 1000.0,
                real - l->timestamp / 1000.0, l->accuracy, l->sources_used, l->flags);
@@ -219,6 +240,29 @@ static void sleep_boottime(double seconds)
     ts.tv_sec += (time_t)seconds;
     while (clock_nanosleep(CLOCK_BOOTTIME, TIMER_ABSTIME, &ts, NULL) != 0)
         ;
+}
+
+/* Sleep on the alarm clock, which wakes a suspended watch; returns early on a signal. */
+static void sleep_alarm(double seconds)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+    ts.tv_sec += (time_t)seconds;
+    while (!stop_requested) {
+        int rc = clock_nanosleep(CLOCK_BOOTTIME_ALARM, TIMER_ABSTIME, &ts, NULL);
+        if (rc == 0)
+            return;
+        if (rc != EINTR) {
+            fprintf(stderr, "flp-probe: clock_nanosleep(BOOTTIME_ALARM): %s\n", strerror(rc));
+            exit(3);
+        }
+    }
+}
+
+static void on_term(int sig)
+{
+    (void)sig;
+    stop_requested = 1;
 }
 
 static const FlpLocationInterface *open_flp(void)
@@ -307,6 +351,36 @@ int main(int argc, char **argv)
         write_sys("/sys/power/wake_unlock", "flp-probe");
         return 0;
     }
-    fprintf(stderr, "usage: flp-probe info | batch PERIOD_S SECONDS [--wakeup-on-full]\n");
+    if (argc >= 4 && strcmp(argv[1], "track") == 0) {
+        double period = atof(argv[2]), collect = atof(argv[3]);
+        struct sigaction sa = {.sa_handler = on_term};
+        sigaction(SIGTERM, &sa, NULL);
+        sigaction(SIGINT, &sa, NULL);
+        const FlpLocationInterface *flp = open_flp();
+        track_mode = 1;
+        FlpBatchOptions opt = {0};
+        opt.sources_to_use = FLP_TECH_MASK_GNSS;
+        opt.period_ns = (int64_t)(period * 1e9);
+        write_sys("/sys/power/wake_lock", "flp-track 30000000000");
+        printf("START real=%.1f start_batching = %d\n", clk(CLOCK_REALTIME), flp->start_batching(1, &opt));
+        for (;;) {
+            sleep_alarm(collect); /* returns early on SIGTERM: collect once more, then stop */
+            write_sys("/sys/power/wake_lock", "flp-track 30000000000");
+            int before = delivered;
+            flp->flush_batched_locations();
+            sleep_boottime(5);
+            pthread_mutex_lock(&out);
+            printf("COLLECTED n=%d real=%.1f\n", delivered - before, clk(CLOCK_REALTIME));
+            pthread_mutex_unlock(&out);
+            if (stop_requested)
+                break;
+        }
+        printf("STOP stop_batching = %d\n", flp->stop_batching(1));
+        flp->cleanup();
+        hub_deactivate(0x2d);
+        hub_deactivate(0x25);
+        return 0;
+    }
+    fprintf(stderr, "usage: flp-probe info | batch PERIOD_S SECONDS [--wakeup-on-full] | track PERIOD_S COLLECT_S\n");
     return 2;
 }
