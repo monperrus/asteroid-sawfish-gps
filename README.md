@@ -410,6 +410,7 @@ needs `python3-core`.
 | `tools/flp-probe.c` | drive the vendor FLP HAL: `info`, `batch PERIOD_S SECONDS`, `track PERIOD_S COLLECT_S` (prints coordinates, for `gps-track.py`); build with `arm-linux-gnueabihf-gcc -O2 -march=armv7-a -mfpu=neon -mfloat-abi=hard -pthread -o flp-probe flp-probe.c -ldl` |
 | `tools/flp-power.sh [MIN] [OUT]` | FLP power legs off USB: every 5 s, 5 s with wake-on-full, 30 s; CSV per leg (coulomb counter, suspended %, fixes) |
 | `tools/flp-psm.sh [MIN] [OUT] [GRACE_S]` | outdoor FLP legs at 5 s, control then receiver power save; waits for the unplug, then GRACE_S to get outside; every scripted wait under a timed wakelock (`sleep` stops in suspend) |
+| `tools/flp-onoff.sh [MIN] [OUT] [GRACE_S]` | the pre-registered ON/OFF series (`prereg/2026-12-01-flp-onoff-60s.md`): four outdoor FLP legs, O C C O; CSV per leg with due fixes, fix-age range in the status file |
 | `tools/shd-proxy.py` | log the traffic on one of `shd`'s sockets for N seconds (moves the socket aside and restores it) |
 | `tools/decode-shd-capture.py` | decode such a capture with pyubx2; positions are never printed |
 
