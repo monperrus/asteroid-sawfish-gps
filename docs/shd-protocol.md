@@ -125,3 +125,52 @@ the clock on a fresh boot, though: on AsteroidOS no client sends command 9,
 so the FLP fixes read as the year 2000. `systemd/shd-time.timer` runs
 `shd-time.py set` 30 s after boot, after every change of the system clock,
 and every 6 h.
+
+## The hub's batched location (handle `0x2d`)
+
+`flp.default.so` drives the hub's fused location on handle `0x2d` (captured
+on `shdctl` with `tools/shd-proxy.py`, 2026-12-01):
+
+| Command | Payload | Length field (144) | Meaning |
+|---|---|---|---|
+| `4` set parameter | `03 <mode>` | 2 | `type 3, mode` in shd's log; the HAL sends mode 2 |
+| `10` set batch | u32 period in ms, u32 batch | 0 (shd reads the 8 bytes anyway) | `ProcessSensorBatch` |
+| `0` activate | none | 0 | the receiver starts in the hub |
+| `11` flush | none | 0 | the hub sends what it holds, then a flush-complete record |
+| `1` deactivate | none | 0 | the receiver stops; the HAL also deactivates `0x25` |
+
+The HAL always sends set batch `{1000, 15}` (`{1000, 3}` in its "real
+mode"), whatever period its client asks for. The client's period only
+drives the HAL's own duty cycle (below).
+
+`shdflpdata` carries 32-byte records; the first byte is the type: `0` a
+location, `1` satellite view (SV), otherwise flush complete. While `0x2d`
+is active the hub produces about two records a second (one location, one
+SV, with or without a fix) and pushes them in reports of up to 512 bytes
+(16 records). Each 512-byte report takes four messages over SPI, each one
+an interrupt (`spidev wake irq`, GPIO 50, wakeup source `mcu_commu`) that
+wakes a suspended watch.
+
+Measured with `tools/shd-flp.py run` (no HAL), indoors, no fix, 2026-12-01:
+
+| Set batch | Mode | Reports | `mcu_commu` messages |
+|---|---|---|---|
+| `{1000, 15}` (the HAL's) | 2 | one 512-byte report every 8.0 s | 64 in 123 s |
+| `{60000, 15}` | 2 | every 8.0 s | 76 in 123 s |
+| `{1000, 255}` and `{60000, 255}` | 2 | every 8.0 s | 66, 71 in 123 s |
+| `{60000, 1}` | 2 | one 32- or 64-byte report every second | 127 in 123 s |
+| `{60000, 15}` | 0, 1, 3, 4, 5, 2 | every 8.0 s | 35 to 41 in 63 s |
+
+shd passes the period on unchanged (its log: `period:60000`); the hub does
+not honour it for its output, at least without a fix. Batch sets how many
+records it holds before a report, up to its 512 bytes. The mode byte changes
+nothing visible. With `0x2d` deactivated the hub sends nothing.
+
+The HAL's duty cycle (its code, and its log through `/system/bin/logcat`):
+after activating, it waits for a location for up to 120 s (60 s when it had
+one before); on a location, or when that wait ends with a flush that brings
+none, it deactivates `0x2d` for the period minus 20 s (minus 40 s above
+2 h), then activates again. Seen indoors at period 60 s: on 120 s, off
+40 s, and no hub message while off. Outdoors the wait ends with the first
+report that holds a location, so with batch 15 the receiver stays on for at
+least one 8 s report per cycle.

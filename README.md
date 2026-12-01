@@ -376,11 +376,15 @@ Checked on the watch, 2026-12-01, indoors (no fix):
 
 **The hub wakes the watch about every 8 s** while the GPS is on in the hub:
 `mcu_commu` took 341 messages and 122 wakeups in those 928 s, and none with
-the GPS off. Only a few of those messages reach a client (`shdflpdata`);
-shd drops the rest. Switching off the receiver's NMEA, NAV-STATUS and
-NAV-PVT output does not stop them (sawfish-shd README, "Hub traffic during
-a GPS session"). This is the likely reason for the 64–65 % suspended in the
-second power-save run above, and the main open cost of the all-day track.
+the GPS off. These are the hub's FLP reports: while handle `0x2d` is active
+it produces a location and a satellite-view record every second, fix or
+not, and pushes a 512-byte report (16 records, four SPI messages) every
+8 s, whatever period the client asks for (`docs/shd-protocol.md`, "The hub's
+batched location"). The HAL then drops most of them. Period, batch size and
+mode do not slow the hub down; switching `0x2d` off between fixes does
+(the HAL's own duty cycle does it at 40 s off per minute). This is the
+likely reason for the 64–65 % suspended in the second power-save run above,
+and the main open cost of the all-day track.
 
 ### ON/OFF against cyclic tracking (pre-registered series)
 
@@ -437,6 +441,7 @@ needs `python3-core`.
 | Tool | What |
 |---|---|
 | `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
+| `tools/shd-flp.py run [--period-ms] [--batch] [--mode] [--seconds]` | drive the hub's FLP handle `0x2d` without the HAL and count its reports and `mcu_commu` messages (sizes only, never contents); `off` switches it off |
 | `tools/shd-time.py` | read (`get`) or set (`set`) the sensor hub's clock, which stamps the FLP fixes; `systemd/shd-time.{service,timer}` set it at boot (install as root: script in `/usr/local/bin`, units in `/etc/systemd/system`, then `systemctl enable --now shd-time.timer`) |
 | `tools/gps-track.py` | all-day recorder: `flp-probe track` + receiver power save, one GPX per day (see "All-day track") |
 | `tools/ttff.py` | one time-to-first-fix measurement, CSV line out; `--inject` injects broadcast ephemeris after the reset |
