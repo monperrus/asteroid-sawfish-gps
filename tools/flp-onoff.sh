@@ -9,7 +9,8 @@
 # CLOCK_MONOTONIC, which stops in suspend: every scripted wait is covered by a
 # timed kernel wakelock, the same 75 s at the start of every leg. Per leg, the
 # CSV gets drain, suspended %, fixes, due fixes; the status file the range of
-# the fixes' ages. Logs with fixes are deleted (flp-probe batch prints no
+# the fixes' ages. minutes, mean_ma and due come from the leg's measured wall
+# time, not from MIN. Logs with fixes are deleted (flp-probe batch prints no
 # coordinates, but nothing positional is kept either way).
 set -u
 MIN=${1:-20}
@@ -38,6 +39,7 @@ leg() {
     echo "flp-onoff 75000000000" > /sys/power/wake_lock
     start=$(date -u +%FT%TZ)
     c0=$(cat $B/bms/charge_now)
+    t0=$(date +%s)
     log=/tmp/flp-onoff-$n.log
     $D/flp-probe batch $period $((MIN * 60)) > $log 2>&1 &
     probe=$!
@@ -48,13 +50,15 @@ leg() {
     wait $probe
     python3 $D/shd-ubx.py raw $RXM0 > /dev/null 2>&1
     c1=$(cat $B/bms/charge_now)
+    t1=$(date +%s)
     valid=yes
     [ "$(cat $B/battery/status)" = Discharging ] && [ "$c1" -le "$c0" ] || valid=no-cable
     susp=$(sed -n 's/.*slept_s=\([0-9.]*\) suspended_s=\([0-9.-]*\).*/\2 \1/p' $log | awk '{printf "%.0f", 100 * $1 / $2}')
     fixes=$(grep '^FIX' $log | awk '{print $2}' | sort -u | wc -l)
     mah=$((c0 - c1))
-    ma=$(awk -v m="$mah" -v t="$MIN" 'BEGIN {printf "%.1f", m * 60 / t}')
-    echo "$n,$cond,$start,$MIN,$mah,$ma,$susp,$fixes,$((MIN * 60 / period)),$(cat $B/battery/capacity),$valid" >> "$OUT"
+    min=$(awk -v s=$((t1 - t0)) 'BEGIN {printf "%.1f", s / 60}')
+    ma=$(awk -v m="$mah" -v s=$((t1 - t0)) 'BEGIN {printf "%.1f", m * 3600 / s}')
+    echo "$n,$cond,$start,$min,$mah,$ma,$susp,$fixes,$(((t1 - t0) / period)),$(cat $B/battery/capacity),$valid" >> "$OUT"
     echo "$n $cond ages $(sed -n 's/^FIX .* age=\([0-9.e+-]*\) .*/\1/p' $log | sort -g | sed -n '1p;$p' | tr '\n' ' ')" >> "$OUT.status"
     rm -f $log
 }

@@ -1,0 +1,5 @@
+leg,condition,start_utc,minutes,charge_mah_delta,mean_ma,suspended_pct,fixes,due,capacity_end,valid
+1,O,2026-12-01T17:38:28Z,20.6,16,46.6,72,20,20,35,yes
+2,C,2026-12-01T17:59:06Z,20.6,18,52.4,66,57,247,31,yes
+3,C,2026-12-01T18:19:40Z,51.4,31,36.2,81,58,617,23,yes
+4,O,2026-12-01T19:11:06Z,20.3,16,47.3,64,23,20,19,no-cable

@@ -9,9 +9,10 @@
  *
  * Root, on the watch, with gps-nmea-daemon stopped (FLP and the GPS HAL hand
  * the receiver to each other). `batch` starts GNSS batching at PERIOD_S, holds
- * no wakelock and does not poll: it sleeps SECONDS on CLOCK_BOOTTIME (an
- * absolute clock_nanosleep, so the watch may suspend), then asks for the
- * batch and flushes. Every location callback prints one line per fix:
+ * no wakelock and does not poll: it sleeps SECONDS on the alarm clock
+ * (CLOCK_BOOTTIME_ALARM, so the watch may suspend and is woken at the end; a
+ * plain CLOCK_BOOTTIME timer only fires at the next wake from another
+ * source), then asks for the batch and flushes. Every location callback prints one line per fix:
  * arrival BOOTTIME and REALTIME, the fix's own UTC timestamp, accuracy,
  * sources, flags; in `batch` mode never coordinates. Wakelock requests from the HAL are
  * logged and honoured through /sys/power/wake_lock.
@@ -335,7 +336,7 @@ int main(int argc, char **argv)
         double t0 = clk(CLOCK_BOOTTIME), m0 = clk(CLOCK_MONOTONIC);
         printf("START boot=%.1f real=%.1f start_batching = %d\n", t0, clk(CLOCK_REALTIME),
                flp->start_batching(1, &opt));
-        sleep_boottime(seconds);
+        sleep_alarm(seconds);
         double t1 = clk(CLOCK_BOOTTIME), m1 = clk(CLOCK_MONOTONIC);
         printf("WAKE boot=%.1f slept_s=%.1f suspended_s=%.1f delivered_so_far=%d\n", t1, t1 - t0,
                (t1 - t0) - (m1 - m0), delivered);

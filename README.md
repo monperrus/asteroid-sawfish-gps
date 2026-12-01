@@ -345,7 +345,7 @@ python3 /usr/local/bin/shd-time.py get   # within 1 s of the system clock
 `tools/flp-probe.c` drives the HAL through libhybris:
 `info` (capabilities, batch size) and `batch PERIOD_S SECONDS
 [--wakeup-on-full]`, which starts batching, holds no wakelock, sleeps on
-`CLOCK_BOOTTIME`, then collects the batch and prints each fix's own
+the alarm clock (`CLOCK_BOOTTIME_ALARM`), then collects the batch and prints each fix's own
 timestamp, age and accuracy, never its coordinates. It waits 3 s after `init`
 (see the race above).
 
@@ -382,8 +382,46 @@ NAV-PVT output does not stop them (sawfish-shd README, "Hub traffic during
 a GPS session"). This is the likely reason for the 64–65 % suspended in the
 second power-save run above, and the main open cost of the all-day track.
 
-Not yet measured: outdoors with fixes, the drain over a day, ON/OFF against
-cyclic tracking (pre-registered: `prereg/2026-12-01-flp-onoff-60s.md`).
+### ON/OFF against cyclic tracking (pre-registered series)
+
+`tools/flp-onoff.sh`, 2026-12-01 18:38–20:31 CET, outdoors, off USB, legs
+in the order O C C O (`prereg/2026-12-01-flp-onoff-60s.md`); data:
+[data/2026-12-01-flp-onoff.csv](data/2026-12-01-flp-onoff.csv).
+- O: one fix per 60 s, ON/OFF (update 60 s, search 120 s);
+- C: one fix per 5 s, cyclic tracking (update 5 s, search 10 s).
+
+| Leg | Wall time | Drain | Suspended | Fixes / due |
+|---|---|---|---|---|
+| 1 O | 20.6 min | 46.6 mA (16 mAh) | 72 % | 20 / 20 |
+| 2 C | 20.6 min | 52.4 mA (18 mAh) | 66 % | 57 / 247 |
+| 3 C | 51.4 min | 36.2 mA (31 mAh) | 81 % | 58 / 617 |
+| 4 O | 20.3 min | 47.3 mA (16 mAh), invalid: plugged in | 64 % | 23 / 20 |
+
+Verdict against the pre-registration:
+- **O does not draw 8 mA less than C**: 46.6 mA (leg 1) against 44.3 mA (mean
+  of legs 2 and 3); with the invalid leg 4, 47.0 mA. Decision rule: keep C;
+  the receiver's own off time does not pay at this period.
+- O delivers its due fixes (20 of 20; 23 in leg 4, the batch's double
+  delivery). C delivers about one fix per 21 s, not one per 5 s, as in the
+  power-save runs above.
+- Deviation: leg 4 was not repeated (the script does not repeat invalid
+  legs). To reach the 8 mA, a repeated O leg would have to draw 26 mA or less,
+  20 mA below leg 1.
+
+Reading:
+- The drain follows the suspended share, not the receiver's mode: 81 %
+  suspended gave 36 mA, 64–72 % gave 47–52 mA. The hub's wakes (above) cost
+  more than the receiver; neither mode reaches the 20 mA all-day budget.
+- Leg 3 ran 51 min instead of 20: `flp-probe batch` then slept on a plain
+  `CLOCK_BOOTTIME` timer, which does not wake a suspended watch, and the leg
+  ended at the next wake from another source, 31 min late. The fixes in it
+  are at most 1268 s old, so they cover only its last 21 min (not
+  explained). `flp-probe batch` now ends on the alarm clock, and
+  `flp-onoff.sh` computes minutes, drain and due fixes from the measured wall
+  time; the CSV holds wall times from the legs' start times and the end of
+  the run.
+
+Not yet measured: the drain over a day.
 
 Install (root on the watch): `flp-probe` and `gps-track.py` in
 `/home/ceres/.local/bin`, `systemd/gps-track.service` in
