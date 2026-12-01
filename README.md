@@ -279,7 +279,7 @@ remaining awake time needs a clean idle floor and clean awake legs. Caveats:
 19 %, and a status check over SSH at the start of the third leg. 162 and 176
 fixes in 15 min at 5 s (180 due, buffer 150) are not explained yet.
 
-### Receiver power save during a batch (first run)
+### Receiver power save during a batch (two runs)
 
 What `tools/flp-psm.sh` does:
 - two 10-min legs at 5 s, outdoors, no wakelock except 75 s at the start of
@@ -289,17 +289,23 @@ What `tools/flp-psm.sh` does:
   `CFG-RXM lpMode=1` through `shd`'s GPS handle;
 - `lpMode=0` at the end.
 
-2026-11-30, 21:56–22:18 CET; data:
-[data/2026-11-30-flp-psm.csv](data/2026-11-30-flp-psm.csv).
+Runs 2026-11-30 21:56–22:18 CET and 2026-12-01 06:40–07:01 CET; data:
+[data/2026-11-30-flp-psm.csv](data/2026-11-30-flp-psm.csv),
+[data/2026-12-01-flp-psm.csv](data/2026-12-01-flp-psm.csv).
 
 | Leg, 10 min | Drain (coulomb counter) | Suspended | Fixes delivered |
 |---|---|---|---|
-| every 5 s | 36 mA (6 mAh) | 87 % | 143 |
-| every 5 s, receiver power save | 12 mA (2 mAh) | 89 % | 30 |
+| 11-30, every 5 s | 36 mA (6 mAh) | 87 % | 143 |
+| 11-30, every 5 s, receiver power save | 12 mA (2 mAh) | 89 % | 30 |
+| 12-01, every 5 s | 48 mA (8 mAh) | 64 % | 115 |
+| 12-01, every 5 s, receiver power save | 36 mA (6 mAh) | 65 % | 33 |
 
 Reading:
-- **Power save cuts the drain to about the idle floor (11 mA, see the watch
-  repo), and the fixes to about one per 20 s instead of one per 5 s.**
+- **Power save lowers the drain in both runs, by 24 and 12 mA, and cuts the
+  fixes to about one per 20 s instead of one per 5 s.** The first run reached
+  about the idle floor (11 mA, see the watch repo); the second did not, with
+  the application processor suspended only 64–65 % of the time against 87–89 %
+  (cause not known), which raises both legs alike.
 - Fewer fixes alone don't explain the saving: the 30 s leg above (30 fixes
   in 15 min) still drew 64 mA. The receiver itself has to duty-cycle.
 - No ACK was seen: with only FLP active, `shdgpsdata` carried 9 bytes in
@@ -307,21 +313,26 @@ Reading:
   the receiver.
 
 Preliminary:
-- one leg each, always in the same order;
+- one leg each per run, always in the same order (control first);
 - 1 mAh resolution (±6 mA per 10-min leg);
 - the control's 36 mA is well below the morning's 60 mA, unexplained;
 - 143 fixes where 120 were due, the same excess as above.
 
-The fixes' timestamps are wrong: about 2000-01-01 plus the watch's uptime
-(946736372 s for a fix taken 2026-11-30 06:58 UTC). They are stamped with the
-sensor hub's clock, which starts at 2000-01-01 when the hub powers up and
-which nothing sets on AsteroidOS. `tools/shd-time.py get|set` reads and sets
+The fixes are stamped with the sensor hub's clock, which starts at
+2000-01-01 when the hub powers up and which nothing set on AsteroidOS: until
+2026-11-30 the timestamps read about 2000-01-01 plus some hours (946736372 s
+for a fix taken 2026-11-30 06:58 UTC). `tools/shd-time.py get|set` reads and sets
 it through `shd` (commands `0x1a` and `9`, `docs/shd-protocol.md`, "The hub's
 clock"); `systemd/shd-time.timer` sets it 30 s after every boot, after every change
 of the system clock, and every 6 h; it has been installed and enabled on the
-watch since 2026-12-01. Get and set work on the watch (2026-12-01: hub at
-2000-01-01 02:32 before, within 1 s of UTC after); FLP fixes taken after a
-set are still to be checked outdoors.
+watch since 2026-12-01. Checked on the watch, 2026-12-01:
+- before the first set the hub read 2000-01-01 02:32; after it, within 1 s of
+  UTC;
+- in the two legs above, every fix's age (delivery time minus timestamp) was
+  between 1 and 614 s, i.e. within the 10-min batch plus its collection;
+- after a reboot of the watch the hub still held the time (7 s slow; the hub
+  is not power-cycled by a reboot), and the timer alone set it to +0 s 35 s
+  after boot.
 
 Check it on the watch:
 

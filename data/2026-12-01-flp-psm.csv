@@ -1,0 +1,3 @@
+leg,start_utc,minutes,charge_mah_delta,mean_ma,suspended_pct,fixes,capacity_end,valid
+p5,2026-12-01T05:40:53Z,10,8,48.0,64,115,64,yes
+p5-psm,2026-12-01T05:51:11Z,10,6,36.0,65,33,63,yes
