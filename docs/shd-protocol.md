@@ -103,15 +103,18 @@ answers ACK-NAK:
 
 The sensor hub keeps its own clock, and it stamps the fused-location (FLP)
 fixes with it. It starts at 2000-01-01 00:00 UTC whenever the hub powers up.
-Two dispatcher cases read and set it (read from shd's code; the live check is
-pending):
+Two dispatcher cases read and set it (from shd's code, checked on the watch
+2026-12-01):
 
 | Command | Name in shd's log | Payload | Answer (offset: field) |
 |---|---|---|---|
 | `9` | `ProcessDateTimeConifg` | u32 UTC seconds since 1970 at 16, s16 zone at 20 | 16: s32 result (0 done, -1 the hub did not answer) |
 | `0x1a` | `ProcessGetDateTime` | none | 16: result; 20: u32 seconds; 24: u16 zone |
 
-Any valid sensor handle passes the handle check; `tools/shd-time.py` uses
+A get answer carries the hub's time at the *previous* get (seen on the watch:
+each answer equals the system time of the request before), so read it twice.
+After a set, the hub's clock keeps UTC to within 1 s. Any valid sensor handle
+passes the handle check; `tools/shd-time.py` uses
 `0x25`. The meaning of the zone is not known; 0 is sent. To the hub, shd
 passes the seconds and the zone big-endian, as two tagged fields (tag 1,
 4 bytes; tag 2, 2 bytes).

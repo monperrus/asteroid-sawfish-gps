@@ -24,7 +24,9 @@ Records on /dev/socket/shdctl (1044 bytes, docs/shd-protocol.md):
     offset  20  s16  set: zone (encoding unknown; 0 is sent)
 
 shd answers with a 1048-byte record: command at 12, result at 16 (0 = done,
--1 = the hub did not answer); for get, seconds at 20 and zone at 24.
+-1 = the hub did not answer); for get, seconds at 20 and zone at 24. The
+seconds in a get answer are the hub's time at the previous get, so `get`
+asks twice and prints the second answer.
 """
 
 from __future__ import annotations
@@ -99,6 +101,8 @@ def main(argv: list[str]) -> int:
     as_json = "--json" in argv
     args = [a for a in argv if a != "--json"]
     if args[0] == "get" and len(args) == 1:
+        # shd answers a get with the hub's reply to the previous get: ask twice.
+        exchange(record(CMD_GET_DATETIME))
         ans = parse_answer(exchange(record(CMD_GET_DATETIME)), CMD_GET_DATETIME)
         if ans["result"] != 0:
             print("shd: the hub did not answer the get-time command", file=sys.stderr)
