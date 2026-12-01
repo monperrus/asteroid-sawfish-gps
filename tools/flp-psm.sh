@@ -3,6 +3,8 @@
 # with receiver power save (CFG-PM2 44-byte cyclic tracking + CFG-RXM lpMode=1)
 # sent through shd 10 s after start_batching. A 60 s reader on shdgpsdata
 # during the power-save leg shows whether the receiver ACKs the frames.
+# Per leg, the status file gets the range of the fixes' ages (delivery minus
+# timestamp): between 0 and the leg length once the hub's clock is set.
 #   flp-psm.sh [MINUTES_PER_LEG] [OUT] [GRACE_S]   (default 10, /home/ceres/flp-psm.csv, 120)
 # Waits for the cable to be pulled, then GRACE s (default 120) to get outdoors.
 # sleep counts CLOCK_MONOTONIC, which stops in suspend: every scripted wait is
@@ -72,6 +74,8 @@ PY
     mah=$((c0 - c1))
     ma=$(awk -v m="$mah" -v t="$MIN" 'BEGIN {printf "%.1f", m * 60 / t}')
     echo "$name,$start,$MIN,$mah,$ma,$susp,$fixes,$(cat $B/battery/capacity),$valid" >> "$OUT"
+    # fix timestamps against delivery (the hub's clock, set by shd-time.py): age range in s
+    echo "$name ages $(sed -n 's/^FIX .* age=\([0-9.e+-]*\) .*/\1/p' $log | sort -g | sed -n '1p;$p' | tr '\n' ' ')" >> "$OUT.status"
     rm -f $log
 }
 leg p5 0
