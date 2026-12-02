@@ -63,3 +63,39 @@ def test_truncated_file_set_aside(tmp_path: Path) -> None:
 def test_empty_batch_writes_nothing(tmp_path: Path) -> None:
     assert gt.Recorder(tmp_path).add([]) == 0
     assert list(tmp_path.iterdir()) == []
+
+
+def _fake_probe(tmp_path: Path, t_ms: int) -> Path:
+    probe = tmp_path / "probe"
+    probe.write_text(
+        "#!/bin/sh\n"
+        "echo 'START real=0 start_batching = 0'\n"
+        f"echo 'LOC {t_ms} 0.0010000 0.0020000 10.0 5.0 0x1f'\n"
+        "echo 'COLLECTED n=1 real=0'\n"
+        "echo 'STOP stop_batching = 0'\n"
+    )
+    probe.chmod(0o755)
+    return probe
+
+
+def test_mode_none_sends_no_frame(tmp_path: Path, monkeypatch: object) -> None:
+    import time
+
+    sent: list[str] = []
+    monkeypatch.setattr(gt, "send_power_save", lambda pm2, first: sent.append(pm2))  # type: ignore[attr-defined]
+    t_ms = int(time.time() * 1000)
+    probe = _fake_probe(tmp_path, t_ms)
+    out = tmp_path / "gpx"
+    assert gt.main(["--mode", "none", "--dir", str(out), "--probe", str(probe)]) == 0
+    assert sent == []
+    assert segments(out / f"{gt.local_day(t_ms)}.gpx") == [1]
+
+
+def test_mode_cyclic_sends_frames(tmp_path: Path, monkeypatch: object) -> None:
+    import time
+
+    sent: list[str] = []
+    monkeypatch.setattr(gt, "send_power_save", lambda pm2, first: sent.append(pm2))  # type: ignore[attr-defined]
+    probe = _fake_probe(tmp_path, int(time.time() * 1000))
+    assert gt.main(["--mode", "cyclic", "--dir", str(tmp_path / "gpx"), "--probe", str(probe)]) == 0
+    assert sent == [gt.PM2["cyclic"], gt.PM2["cyclic"]]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """All-day GPS recorder: FLP batches with receiver power save, one GPX file per day (root, on the watch).
 
-    gps-track.py [--period S] [--collect S] [--dir DIR] [--mode onoff|cyclic]
+    gps-track.py [--period S] [--collect S] [--dir DIR] [--mode onoff|cyclic|none]
 
 Runs `flp-probe track PERIOD COLLECT`, which starts batching in the sensor hub
 and wakes the watch every COLLECT seconds (default 1800) to hand over the
@@ -193,7 +193,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--period", type=float, default=60, help="FLP batch period, s (default 60)")
     ap.add_argument("--collect", type=float, default=1800, help="collection interval, s (default 1800)")
     ap.add_argument("--dir", type=Path, default=Path("/home/ceres/gps-track"))
-    ap.add_argument("--mode", choices=sorted(PM2), default="onoff", help="receiver power save (default onoff)")
+    ap.add_argument("--mode", choices=sorted(PM2) + ["none"], default="onoff",
+                    help="receiver power save (default onoff); none: send no frame, the HAL's defaults")
     ap.add_argument("--probe", default=PROBE)
     a = ap.parse_args(argv)
     a.dir.mkdir(parents=True, exist_ok=True)
@@ -221,12 +222,13 @@ def main(argv: list[str]) -> int:
             pending.append(fix)
         elif line.startswith("START"):
             log(line.strip())
-            send_power_save(PM2[a.mode], first=True)
+            if a.mode != "none":
+                send_power_save(PM2[a.mode], first=True)
         elif line.startswith("COLLECTED"):
             written = rec.add(pending)
             log(f"{line.strip()} written={written}")
             pending.clear()
-            if not stopping:
+            if not stopping and a.mode != "none":
                 send_power_save(PM2[a.mode], first=False)
         elif line.startswith(("STOP", "hub ")):
             log(line.strip())
