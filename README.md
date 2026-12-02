@@ -444,17 +444,38 @@ and the HAL's logs (`/system/bin/logcat`); data:
 - Per mAh: 1.5 fixes, against 1.25 (ON/OFF leg 1) and 3.2 (cyclic leg 2).
 
 Reading:
-- The hub's wakes do not explain the 33 % awake: 16 hub wakeups, plus the
-  HAL's 44 timer wakes (switching on and off), add up to about 60 wakes,
-  each followed by about 6 s awake on average. What keeps the watch up after
-  a wake is the open cost, not the hub.
-- Confound: the session that waited for the end of the run logged in over
-  ssh once a minute (20 logins, journal), and each login wakes the watch.
-  The same holds for the ON/OFF series above (its end was polled the same
-  way; the journal no longer covers it). Their drains include that.
+- The hub's wakes do not explain the 33 % awake. The rest came from outside:
+  the relay's ssh keepalive over the Bluetooth tether woke the watch three
+  times every 30 s, and the session that waited for the end of the run
+  logged in over ssh once a minute (20 logins, journal). The same holds for
+  the ON/OFF series above. Their drains include that. Whether the HAL's own
+  on/off timers wake a suspended watch, or only ran because of those wakes,
+  is not known yet (next section).
 - An own client that switches off at the first fix (batch 1, no 8 s wait)
   would shorten the on time, at most by the 8 s grid. While the cost per
   wake dominates, that is not worth building yet.
+
+### A run with a silent tether (invalid for the duty cycle)
+
+`flp-timeline.sh` outdoors, off USB, 2026-12-02 06:51–07:11 CET, after the
+relay's keepalive was removed: tether up and silent, no login, the run's end
+on an alarm, inside a 33-min kernel-log trace
+(`battery-logger/wake-trace-run.sh` in the parent repository).
+- **Invalid as a duty-cycle measurement**: it was started with period 60000,
+  read as seconds, so the HAL armed a 59960 s "GPS close" timer after the
+  first fix (40 s at period 60) and delivered one fix in 20 min.
+  `flp-timeline.sh` now refuses a period over 3600 s.
+- Valid as a floor with the GPS nearly idle: 8 wakes in 33 min, 92 s awake,
+  **95 % suspended**, all from the fuel gauge (`bms`, every ~10 min) and our
+  own alarms; no Bluetooth wake, no hub wakeup (`mcu_commu`: 25 messages,
+  all while awake). 15 mAh in 1984 s, **27 mA**, the GPS on for about 40 s.
+- Of three `CLOCK_BOOTTIME_ALARM` sleeps (360 s, 1202 s, 1680 s), two woke
+  the watch on time; the 1680 s one woke it 5 min late, right after a fuel
+  gauge wake (not explained, one occurrence).
+- The script's end was late: its sampling loop slept with `sleep 10`, which
+  stalls in suspend, so its wall time and drain covered 8 min of idle after
+  the batch (1690 s, 13 mAh). Fixed: the end is taken when `flp-probe`
+  exits.
 
 Not yet measured: the drain over a day.
 
@@ -472,7 +493,7 @@ needs `python3-core`.
 | Tool | What |
 |---|---|
 | `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
-| `tools/flp-timeline.sh PERIOD SECONDS OUT [GRACE_S]` | one HAL FLP session off USB, with the HAL's on/off events from logcat, hub messages, drain and suspended % |
+| `tools/flp-timeline.sh PERIOD_S SECONDS OUT [GRACE_S]` | one HAL FLP session off USB, with the HAL's on/off events from logcat, hub messages, drain and suspended % |
 | `tools/shd-flp.py run [--period-ms] [--batch] [--mode] [--seconds]` | drive the hub's FLP handle `0x2d` without the HAL and count its reports and `mcu_commu` messages (sizes only, never contents); `off` switches it off |
 | `tools/shd-time.py` | read (`get`) or set (`set`) the sensor hub's clock, which stamps the FLP fixes; `systemd/shd-time.{service,timer}` set it at boot (install as root: script in `/usr/local/bin`, units in `/etc/systemd/system`, then `systemctl enable --now shd-time.timer`) |
 | `tools/gps-track.py` | all-day recorder: `flp-probe track` + receiver power save, one GPX per day (see "All-day track") |
