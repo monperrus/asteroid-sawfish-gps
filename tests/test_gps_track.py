@@ -6,6 +6,8 @@ import importlib.util
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("gps_track", ROOT / "tools/gps-track.py")
 gt = importlib.util.module_from_spec(_spec)  # type: ignore[arg-type]
@@ -99,3 +101,32 @@ def test_mode_cyclic_sends_frames(tmp_path: Path, monkeypatch: object) -> None:
     probe = _fake_probe(tmp_path, int(time.time() * 1000))
     assert gt.main(["--mode", "cyclic", "--dir", str(tmp_path / "gpx"), "--probe", str(probe)]) == 0
     assert sent == [gt.PM2["cyclic"], gt.PM2["cyclic"]]
+
+
+
+@pytest.fixture(autouse=True)
+def _no_real_wake_unlock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gt, "WAKE_UNLOCK", str(tmp_path / "wake_unlock"))
+
+
+def test_probe_lock_released_after_start_and_each_collection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    calls: list[int] = []
+    monkeypatch.setattr(gt, "release_probe_lock", lambda: calls.append(1))
+    t_ms = int(time.time() * 1000)
+    assert gt.main(["--mode", "none", "--dir", str(tmp_path / "gpx"), "--probe", str(_fake_probe(tmp_path, t_ms))]) == 0
+    assert len(calls) == 2  # START, COLLECTED
+
+
+def test_release_probe_lock_writes_its_name(tmp_path: Path) -> None:
+    gt.release_probe_lock()
+    assert (tmp_path / "wake_unlock").read_text() == "flp-track"
+
+
+def test_release_probe_lock_failure_is_logged_not_fatal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(gt, "WAKE_UNLOCK", str(tmp_path / "no" / "such" / "file"))
+    gt.release_probe_lock()
+    assert "flp-track not released" in capsys.readouterr().err

@@ -36,6 +36,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 PROBE = "/home/ceres/.local/bin/flp-probe"
+WAKE_UNLOCK = "/sys/power/wake_unlock"
+PROBE_LOCK = "flp-track"  # flp-probe's 30 s timed wakelock at START and at each collection
 # CFG-PM2 version 1 (44 bytes, protocol 18.00); see docs/shd-protocol.md
 PM2 = {
     # ON/OFF: receiver off between fixes; one fix per 60 s, search 120 s
@@ -174,7 +176,8 @@ def shd_send(frame_hex: str) -> None:
 
 def send_power_save(pm2: str, first: bool) -> None:
     # at the start the HAL is still sending its own configuration: wait for it
-    # (flp-probe holds a 30 s wakelock after START and after each collection)
+    # (flp-probe holds a 30 s wakelock after START and after each collection;
+    # release_probe_lock() ends it once this is done)
     time.sleep(10 if first else 1)
     try:
         shd_send(pm2)
@@ -182,6 +185,22 @@ def send_power_save(pm2: str, first: bool) -> None:
         shd_send(RXM_PSM)
     except OSError as e:
         log(f"power-save frames not sent: {e}")
+
+
+def release_probe_lock() -> None:
+    """End flp-probe's 30 s wakelock as soon as the collection is handled.
+
+    flp-probe takes it at START and at each collection, covering the flush and
+    its 5 s wait, and lets it expire after 30 s, which kept the watch awake
+    ~25 s longer than needed per collection. The reader releases it once the
+    fixes are written (and the frames sent), so the watch suspends at once; the
+    timeout stays the safety net.
+    """
+    try:
+        with open(WAKE_UNLOCK, "w") as f:
+            f.write(PROBE_LOCK)
+    except OSError as e:
+        log(f"{PROBE_LOCK} not released ({e}); it expires on its own")
 
 
 def log(msg: str) -> None:
@@ -224,12 +243,14 @@ def main(argv: list[str]) -> int:
             log(line.strip())
             if a.mode != "none":
                 send_power_save(PM2[a.mode], first=True)
+            release_probe_lock()
         elif line.startswith("COLLECTED"):
             written = rec.add(pending)
             log(f"{line.strip()} written={written}")
             pending.clear()
             if not stopping and a.mode != "none":
                 send_power_save(PM2[a.mode], first=False)
+            release_probe_lock()
         elif line.startswith(("STOP", "hub ")):
             log(line.strip())
     rec.add(pending)

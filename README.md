@@ -359,7 +359,12 @@ timestamp, age and accuracy, never its coordinates. It waits 3 s after `init`
 - `flp-probe track` wakes the watch every 30 min with an alarm
   (`CLOCK_BOOTTIME_ALARM`), hands over the batch, and the script writes it to
   `/home/ceres/gps-track/YYYY-MM-DD.gpx` (root:ceres, 0640) and sends the
-  power-save frames again, since in FLP mode their effect is not visible.
+  power-save frames again, since in FLP mode their effect is not visible;
+- `flp-probe` holds a 30 s timed wakelock (`flp-track`) at the start and at
+  each collection, covering the flush and its 5 s wait; the script releases
+  it as soon as the batch is written and the frames are sent, so the watch
+  suspends at once instead of staying up the remaining ~25 s (a 39 s awake
+  stretch in the 2026-12-02 07:09 trace was this lock).
 
 Each service run is one `<trkseg>`; the file is valid GPX after every
 append. `--mode cyclic` uses the cyclic-tracking frame of the runs above
