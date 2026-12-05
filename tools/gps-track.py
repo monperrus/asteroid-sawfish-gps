@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """All-day GPS recorder: FLP batches with receiver power save, one GPX file per day (root, on the watch).
 
-    gps-track.py [--period S] [--collect S] [--dir DIR] [--mode onoff|cyclic|none]
+    gps-track.py [--config FILE] [--period S] [--collect S] [--dir DIR] [--mode onoff|cyclic|none]
+
+Settings: /etc/gps-track.conf (or --config FILE), one `key = value` per line
+for period, collect, mode, dir, `#` comments; flags override it, and without
+the file the built-in defaults apply. A key or value it does not know is an
+error (exit 2), so a typo never runs silently with the defaults.
 
 Runs `flp-probe track PERIOD COLLECT`, which starts batching in the sensor hub
 and wakes the watch every COLLECT seconds (default 1800) to hand over the
@@ -36,6 +41,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 PROBE = "/home/ceres/.local/bin/flp-probe"
+CONFIG = Path("/etc/gps-track.conf")
+CONFIG_KEYS = ("period", "collect", "mode", "dir")
 WAKE_UNLOCK = "/sys/power/wake_unlock"
 PROBE_LOCK = "flp-track"  # flp-probe's 30 s timed wakelock at START and at each collection
 # CFG-PM2 version 1 (44 bytes, protocol 18.00); see docs/shd-protocol.md
@@ -207,15 +214,43 @@ def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
 
 
-def main(argv: list[str]) -> int:
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Flags, with defaults taken from the config file (`key = value` lines) when it exists."""
     ap = argparse.ArgumentParser(description="All-day GPS recorder (FLP + receiver power save, GPX per day)")
+    ap.add_argument("--config", type=Path, default=CONFIG,
+                    help=f"defaults for the options below, `key = value` per line (default {CONFIG}; absent: built-in)")
     ap.add_argument("--period", type=float, default=60, help="FLP batch period, s (default 60)")
     ap.add_argument("--collect", type=float, default=1800, help="collection interval, s (default 1800)")
     ap.add_argument("--dir", type=Path, default=Path("/home/ceres/gps-track"))
     ap.add_argument("--mode", choices=sorted(PM2) + ["none"], default="onoff",
                     help="receiver power save (default onoff); none: send no frame, the HAL's defaults")
     ap.add_argument("--probe", default=PROBE)
-    a = ap.parse_args(argv)
+    first, _ = ap.parse_known_args(argv)
+    if first.config.exists():
+        actions = {a.dest: a for a in ap._actions if a.dest in CONFIG_KEYS}
+        defaults: dict[str, object] = {}
+        for n, raw in enumerate(first.config.read_text().splitlines(), 1):
+            line = raw.split("#", 1)[0].strip()
+            if not line:
+                continue
+            key, eq, value = (s.strip() for s in line.partition("="))
+            where = f"{first.config}:{n}"
+            if not eq or key not in actions:
+                ap.error(f"{where}: expected `key = value` with key one of {', '.join(CONFIG_KEYS)}")
+            act = actions[key]
+            try:
+                v = act.type(value) if act.type else value  # type: ignore[operator]
+            except ValueError:
+                ap.error(f"{where}: {key}: not a valid value: {value!r}")
+            if act.choices and v not in act.choices:
+                ap.error(f"{where}: {key}: {value!r} is not one of {', '.join(act.choices)}")
+            defaults[key] = v
+        ap.set_defaults(**defaults)
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    a = parse_args(argv)
     a.dir.mkdir(parents=True, exist_ok=True)
     try:
         group: int | None = grp.getgrnam("ceres").gr_gid

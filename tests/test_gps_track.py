@@ -130,3 +130,26 @@ def test_release_probe_lock_failure_is_logged_not_fatal(
     monkeypatch.setattr(gt, "WAKE_UNLOCK", str(tmp_path / "no" / "such" / "file"))
     gt.release_probe_lock()
     assert "flp-track not released" in capsys.readouterr().err
+
+
+def test_config_sets_defaults_and_flags_override(tmp_path: Path) -> None:
+    c = tmp_path / "gps-track.conf"
+    c.write_text("# measured 2026-12-05\nperiod = 120\ncollect=3600\n\nmode = none\n")
+    a = gt.parse_args(["--config", str(c)])
+    assert (a.period, a.collect, a.mode) == (120.0, 3600.0, "none")
+    a = gt.parse_args(["--config", str(c), "--period", "300"])
+    assert (a.period, a.collect) == (300.0, 3600.0)
+
+
+def test_missing_config_keeps_builtin_defaults(tmp_path: Path) -> None:
+    a = gt.parse_args(["--config", str(tmp_path / "absent.conf")])
+    assert (a.period, a.collect, a.mode) == (60.0, 1800.0, "onoff")
+
+
+@pytest.mark.parametrize("text", ["perod = 120\n", "mode = fast\n", "period = soon\n", "period 120\n"])
+def test_bad_config_is_refused(tmp_path: Path, text: str) -> None:
+    c = tmp_path / "gps-track.conf"
+    c.write_text(text)
+    with pytest.raises(SystemExit) as e:
+        gt.parse_args(["--config", str(c)])
+    assert e.value.code == 2

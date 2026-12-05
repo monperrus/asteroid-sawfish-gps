@@ -370,6 +370,12 @@ Each service run is one `<trkseg>`; the file is valid GPX after every
 append. `--mode cyclic` uses the cyclic-tracking frame of the runs above
 instead.
 
+The list above is the built-in default. `/etc/gps-track.conf` changes it
+without touching the unit: `key = value` lines for `period`, `collect`,
+`mode`, `dir` (example: [systemd/gps-track.conf](systemd/gps-track.conf),
+the settings of "A worn day"); then `systemctl restart gps-track`. Flags
+override the file; an unknown key or value stops the service with exit 2.
+
 Checked on the watch, 2026-12-01, indoors (no fix):
 - the receiver ACKs the ON/OFF `CFG-PM2` and `CFG-RXM lpMode=1` in a plain
   HAL session, and NAV-PVT then reports psmState 2;
@@ -514,7 +520,8 @@ vehicles; Bluetooth off, the wake-floor patches in (idle 2.4 mA). Off USB
 
 Install (root on the watch): `flp-probe` and `gps-track.py` in
 `/home/ceres/.local/bin`, `systemd/gps-track.service` in
-`/etc/systemd/system`; then `systemctl enable --now gps-track`. It stops
+`/etc/systemd/system`, optionally `systemd/gps-track.conf` as
+`/etc/gps-track.conf`; then `systemctl enable --now gps-track`. It stops
 `gps-nmea-daemon` (`Conflicts=`).
 
 ## Tools
