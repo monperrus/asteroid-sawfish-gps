@@ -1,4 +1,4 @@
-start_utc,end_utc,minutes,mah,ma,suspended_pct,fixes,rtc_alarm_wakes,charger_irq_wakes,other_wakes_or_aborts,awake_in_wakes_s
+start_utc,end_utc,minutes,mah,ma,suspended_pct,fixes,rtc_alarm_wakes,power_key_wakes,other_wakes_or_aborts,awake_in_wakes_s
 12:47:28,13:10:54,23.4,5,12.8,95.7,11,18,2,3,37.9
 13:10:54,14:02:55,52.0,17,19.6,98.1,7,33,1,25,28.9
 14:02:55,14:46:39,43.7,10,13.7,97.6,20,34,2,19,53.1

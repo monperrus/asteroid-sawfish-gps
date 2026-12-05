@@ -501,8 +501,9 @@ vehicles; Bluetooth off, the wake-floor patches in (idle 2.4 mA). Off USB
     0.01 s: the HAL's on/off timers (about 1.5 per due fix), the hourly
     collection and dsme's 4 h cap. **The HAL's timers wake a suspended
     watch**: nothing else was waking it.
-  - 27 charger-chip wakes (`mp2661_chg_stat_irq`, off USB, cause unknown),
-    15.7 s awake each: 436 s, 83 % of the awake time.
+  - 27 power-key presses (seen as `mp2661_chg_stat_irq`, `wakes.md`
+    "Charger and input"), 15.7 s awake each with the display on: 436 s,
+    83 % of the awake time. Wearer use, not GPS cost.
   - 229 suspends aborted before sleeping: 132 by the HAL's `flp-probe-hal`
     lock, 65 by the hub (`mcu_commu`).
 - Reading: awake 2.6 % of the time costs about 1.5 mA ((61 − 2.4) × 0.026,
