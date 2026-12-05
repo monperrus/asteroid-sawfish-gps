@@ -453,12 +453,13 @@ Reading:
   the relay's ssh keepalive over the Bluetooth tether woke the watch three
   times every 30 s, and the session that waited for the end of the run
   logged in over ssh once a minute (20 logins, journal). The same holds for
-  the ON/OFF series above. Their drains include that. Whether the HAL's own
-  on/off timers wake a suspended watch, or only ran because of those wakes,
-  is not known yet (next section).
+  the ON/OFF series above. Their drains include that. The HAL's own on/off
+  timers do wake a suspended watch, through real-time-clock alarms ("A worn
+  day" below).
 - An own client that switches off at the first fix (batch 1, no 8 s wait)
-  would shorten the on time, at most by the 8 s grid. While the cost per
-  wake dominates, that is not worth building yet.
+  would shorten the on time, at most by the 8 s grid. With the tether quiet
+  the wakes no longer dominate (2026-12-05: 2.6 % awake); the receiver's and
+  the hub's on time does, so this saving is worth measuring now.
 
 ### A run with a silent tether (invalid for the duty cycle)
 
@@ -482,7 +483,33 @@ on an alarm, inside a 33-min kernel-log trace
   the batch (1690 s, 13 mAh). Fixed: the end is taken when `flp-probe`
   exits.
 
-Not yet measured: the drain over a day.
+### A worn day (2026-12-05)
+
+`gps-track.service` with `--period 120 --collect 3600 --mode none` (HAL
+defaults, no power-save frame), worn in a city, partly walking, partly in
+vehicles; Bluetooth off, the wake-floor patches in (idle 2.4 mA). Off USB
+12:34–22:02 UTC, 9.25 h; data per battery-logger interval:
+[data/2026-12-05-gps-day.csv](data/2026-12-05-gps-day.csv) (no positions).
+- **14.1 mA** (130 mAh in 9.25 h), 97.4 % suspended; intervals 12.2 to
+  19.6 mA. Battery 100 % → 68 %; at that rate a full cell lasts 30 h.
+- Fixes: 195 of 267 due (73 %), 22 per hour; gaps up to 44 min. Accuracy
+  reported by the HAL: median 45 m, 90th percentile 67 m, 51 of 204 points
+  ≤ 20 m. The GPX (204 points, two `<trkseg>`) passes `xmllint --noout`.
+- Wakes, 12:35–21:28 UTC (`wake-trace.py` on the `wake-logger` log): 434,
+  49 per hour, 525 s awake in all.
+  - 392 real-time-clock alarms (`qpnp_rtc_alarm`), 44 per hour, median awake
+    0.01 s: the HAL's on/off timers (about 1.5 per due fix), the hourly
+    collection and dsme's 4 h cap. **The HAL's timers wake a suspended
+    watch**: nothing else was waking it.
+  - 27 charger-chip wakes (`mp2661_chg_stat_irq`, off USB, cause unknown),
+    15.7 s awake each: 436 s, 83 % of the awake time.
+  - 229 suspends aborted before sleeping: 132 by the HAL's `flp-probe-hal`
+    lock, 65 by the hub (`mcu_commu`).
+- Reading: awake 2.6 % of the time costs about 1.5 mA ((61 − 2.4) × 0.026,
+  `wakes.md` in the parent repository); the other ~10 mA above the 2.4 mA
+  floor is the receiver and the hub while suspended. Fewer
+  wakes would not move the drain much; a longer period or motion gating
+  (FLP off when still) would.
 
 Install (root on the watch): `flp-probe` and `gps-track.py` in
 `/home/ceres/.local/bin`, `systemd/gps-track.service` in
