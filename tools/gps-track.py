@@ -16,6 +16,15 @@ lpMode=1): the HAL resets it at its own start, and in FLP mode no ACK is
 visible, so it is simply sent again. Between collections the application
 processor is free to sleep.
 
+What the receiver does with the frames cannot be seen from here: in FLP mode
+its ACKs reach no client (README, "All-day track"). What can be seen is that
+shd took each frame: its acknowledgement starts 0x418, 0x25, 1, 4.
+
+Each run's settings, every power-save send with shd's answer, every collection
+and the stop go to DIR/YYYY-MM-DD.log (local date, same owner and mode as the
+GPX, one line each, UTC time first), and to stderr for the journal. The
+journal keeps only hours on the watch; this file stays with the day's track.
+
 Fixes go to DIR/YYYY-MM-DD.gpx (default /home/ceres/gps-track; the fix's
 local date), owner root, group ceres, mode 0640. Each run of the service is
 one <trkseg>. The file is valid GPX after every append: the closing tags are
@@ -53,6 +62,7 @@ PM2 = {
     "cyclic": "b562063b2c00010000000014020088130000102700000000000000000000000000000000000000000000000000000000000056d3",
 }
 RXM_PSM = "b5620611020000011a82"  # CFG-RXM lpMode=1
+SHD_ACK = (0x418, 0x25, 1, 4)  # shd took a set-parameter record for the GPS handle (docs/shd-protocol.md)
 HEAD = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
     '<gpx version="1.1" creator="gps-track" xmlns="http://www.topografix.com/GPX/1/1">\n'
@@ -166,8 +176,8 @@ class Recorder:
         return sum(len(v) for v in by_day.values())
 
 
-def shd_send(frame_hex: str) -> None:
-    """One UBX frame to the receiver through shd (same record as shd-ubx.py raw)."""
+def shd_send(frame_hex: str) -> bytes:
+    """One UBX frame to the receiver through shd (same record as shd-ubx.py raw); shd's acknowledgement."""
     frame = bytes.fromhex(frame_hex)
     payload = b"\x01" + frame
     rec = bytearray(0x414)
@@ -178,20 +188,30 @@ def shd_send(frame_hex: str) -> None:
         s.settimeout(5)
         s.connect("/dev/socket/shdctl")
         s.sendall(bytes(rec))
-        s.recv(2048)
+        return s.recv(2048)
 
 
-def send_power_save(pm2: str, first: bool) -> None:
+def ack_text(ack: bytes) -> str:
+    """`taken` if shd's acknowledgement says it took the record, else what came back."""
+    if len(ack) >= 16 and struct.unpack_from("<IIII", ack) == SHD_ACK:
+        return "taken"
+    head = ",".join(f"{v:#x}" for v in struct.unpack_from("<IIII", ack)) if len(ack) >= 16 else ack.hex()
+    return f"UNEXPECTED ack {len(ack)} bytes [{head}]"
+
+
+def send_power_save(pm2: str, first: bool) -> str:
+    """Send CFG-PM2 then CFG-RXM; one line saying what shd answered to each."""
     # at the start the HAL is still sending its own configuration: wait for it
     # (flp-probe holds a 30 s wakelock after START and after each collection;
     # release_probe_lock() ends it once this is done)
     time.sleep(10 if first else 1)
     try:
-        shd_send(pm2)
+        pm2_ack = ack_text(shd_send(pm2))
         time.sleep(2)
-        shd_send(RXM_PSM)
+        rxm_ack = ack_text(shd_send(RXM_PSM))
     except OSError as e:
-        log(f"power-save frames not sent: {e}")
+        return f"PSM NOT SENT: {e}"
+    return f"PSM CFG-PM2 {pm2_ack}, CFG-RXM {rxm_ack}"
 
 
 def release_probe_lock() -> None:
@@ -212,6 +232,28 @@ def release_probe_lock() -> None:
 
 def log(msg: str) -> None:
     print(msg, file=sys.stderr, flush=True)
+
+
+class RunLog:
+    """DIR/YYYY-MM-DD.log: one UTC-stamped line per event, kept next to the day's GPX."""
+
+    def __init__(self, directory: Path, group: int | None = None) -> None:
+        self.dir, self.group = directory, group
+
+    def __call__(self, msg: str) -> None:
+        log(msg)
+        now = datetime.now(timezone.utc)
+        path = self.dir / f"{now.astimezone():%Y-%m-%d}.log"
+        try:
+            new = not path.exists()
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(f"{now:%Y-%m-%dT%H:%M:%SZ} {msg}\n")
+            if new:
+                path.chmod(0o640)
+                if self.group is not None:
+                    os.chown(path, -1, self.group)
+        except OSError as e:
+            log(f"{path} not written: {e}")
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -257,6 +299,8 @@ def main(argv: list[str]) -> int:
     except KeyError:
         group = None
     rec = Recorder(a.dir, group)
+    run_log = RunLog(a.dir, group)
+    config = str(a.config) if a.config.exists() else "built-in"
     child = subprocess.Popen(
         [a.probe, "track", str(a.period), str(a.collect)], stdout=subprocess.PIPE, text=True, bufsize=1
     )
@@ -275,19 +319,19 @@ def main(argv: list[str]) -> int:
         if fix:
             pending.append(fix)
         elif line.startswith("START"):
-            log(line.strip())
+            run_log(f"{line.strip()} period={a.period:g} collect={a.collect:g} mode={a.mode} config={config}")
             if a.mode != "none":
-                send_power_save(PM2[a.mode], first=True)
+                run_log(send_power_save(PM2[a.mode], first=True))
             release_probe_lock()
         elif line.startswith("COLLECTED"):
             written = rec.add(pending)
-            log(f"{line.strip()} written={written}")
+            run_log(f"{line.strip()} written={written}")
             pending.clear()
             if not stopping and a.mode != "none":
-                send_power_save(PM2[a.mode], first=False)
+                run_log(send_power_save(PM2[a.mode], first=False))
             release_probe_lock()
         elif line.startswith(("STOP", "hub ")):
-            log(line.strip())
+            run_log(line.strip())
     rec.add(pending)
     return child.wait()
 

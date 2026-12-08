@@ -370,6 +370,16 @@ Each service run is one `<trkseg>`; the file is valid GPX after every
 append. `--mode cyclic` uses the cyclic-tracking frame of the runs above
 instead.
 
+Next to each GPX, `/home/ceres/gps-track/YYYY-MM-DD.log` keeps the run's
+record, one UTC-stamped line per event: the settings at start (with the
+config file used, or `built-in`), each power-save send with shd's answer,
+each collection, the stop. `PSM CFG-PM2 taken, CFG-RXM taken` means shd
+acknowledged both records (`0x418, 0x25, 1, 4`); `UNEXPECTED ack` or
+`PSM NOT SENT` means the frames did not get through. The receiver's own ACK
+is not visible in FLP mode (above), so shd's is the per-run evidence; the
+receiver's acceptance was checked once, in a plain session (2026-12-01,
+below). The journal keeps only hours on the watch; this file stays.
+
 The list above is the built-in default. `/etc/gps-track.conf` changes it
 without touching the unit: `key = value` lines for `period`, `collect`,
 `mode`, `dir` (example: [systemd/gps-track.conf](systemd/gps-track.conf),
@@ -528,9 +538,11 @@ Same as 2026-12-05 but `mode = onoff` in `/etc/gps-track.conf`
 - Deviation: Bluetooth was on until 12:25 UTC (`bluesleep` in the wakeup
   sources, 94 Bluetooth wakes): 17.0 mA, 91.9 % suspended over those 2.3 h.
   The comparison uses the stretch after it, 12:25–02:52 UTC, 14.45 h.
-- Deviation: the journal kept only the run's last hour, so the frames'
-  ACKs at start are not on record; the file held `onoff` (changed
-  2026-12-05 22:24 UTC) before the service started.
+- Deviation: the journal kept only the run's last hour, and `gps-track`
+  then logged neither its settings nor shd's answers to the frames, so
+  that they were sent is not on record; the file held `onoff` (changed
+  2026-12-05 22:24 UTC) before the service started. Since 2026-12-08 the
+  day's `.log` next to the GPX records both.
 - **12.2 mA** (176 mAh in 14.45 h), 98.2 % suspended; intervals 10.7 to
   13.3 mA when not in use. Battery 80 % → 38 %.
 - 10 power-key wakes, 177 s awake: key-corrected **12.0 mA**, against

@@ -84,7 +84,7 @@ def test_mode_none_sends_no_frame(tmp_path: Path, monkeypatch: object) -> None:
     import time
 
     sent: list[str] = []
-    monkeypatch.setattr(gt, "send_power_save", lambda pm2, first: sent.append(pm2))  # type: ignore[attr-defined]
+    monkeypatch.setattr(gt, "send_power_save", lambda pm2, first: sent.append(pm2) or "PSM")  # type: ignore[attr-defined]
     t_ms = int(time.time() * 1000)
     probe = _fake_probe(tmp_path, t_ms)
     out = tmp_path / "gpx"
@@ -97,7 +97,7 @@ def test_mode_cyclic_sends_frames(tmp_path: Path, monkeypatch: object) -> None:
     import time
 
     sent: list[str] = []
-    monkeypatch.setattr(gt, "send_power_save", lambda pm2, first: sent.append(pm2))  # type: ignore[attr-defined]
+    monkeypatch.setattr(gt, "send_power_save", lambda pm2, first: sent.append(pm2) or "PSM")  # type: ignore[attr-defined]
     probe = _fake_probe(tmp_path, int(time.time() * 1000))
     assert gt.main(["--mode", "cyclic", "--dir", str(tmp_path / "gpx"), "--probe", str(probe)]) == 0
     assert sent == [gt.PM2["cyclic"], gt.PM2["cyclic"]]
@@ -153,3 +153,58 @@ def test_bad_config_is_refused(tmp_path: Path, text: str) -> None:
     with pytest.raises(SystemExit) as e:
         gt.parse_args(["--config", str(c)])
     assert e.value.code == 2
+
+
+def _ack(*head: int) -> bytes:
+    import struct
+
+    return struct.pack("<IIII", *head) + bytes(1048 - 16)
+
+
+def test_ack_text() -> None:
+    assert gt.ack_text(_ack(0x418, 0x25, 1, 4)) == "taken"
+    assert gt.ack_text(_ack(0x418, 0x25, 0, 4)) == "UNEXPECTED ack 1048 bytes [0x418,0x25,0x0,0x4]"
+    assert gt.ack_text(b"") == "UNEXPECTED ack 0 bytes []"
+
+
+def test_run_log_records_settings_and_shd_answers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    sent: list[str] = []
+    monkeypatch.setattr(gt.time, "sleep", lambda s: None)
+    monkeypatch.setattr(gt, "shd_send", lambda h: sent.append(h) or _ack(0x418, 0x25, 1, 4))
+    out = tmp_path / "gpx"
+    probe = _fake_probe(tmp_path, int(time.time() * 1000))
+    cfg = tmp_path / "none.conf"
+    assert gt.main(["--config", str(cfg), "--mode", "onoff", "--period", "120", "--dir", str(out), "--probe", str(probe)]) == 0
+    assert sent == [gt.PM2["onoff"], gt.RXM_PSM] * 2
+    (path,) = out.glob("*.log")
+    lines = [ln.split(" ", 1)[1] for ln in path.read_text().splitlines()]
+    assert lines == [
+        "START real=0 start_batching = 0 period=120 collect=1800 mode=onoff config=built-in",
+        "PSM CFG-PM2 taken, CFG-RXM taken",
+        "COLLECTED n=1 real=0 written=1",
+        "PSM CFG-PM2 taken, CFG-RXM taken",
+        "STOP stop_batching = 0",
+    ]
+    assert oct(path.stat().st_mode & 0o777) == "0o640"
+
+
+def test_power_save_failure_is_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(h: str) -> bytes:
+        raise ConnectionRefusedError("shdctl")
+
+    monkeypatch.setattr(gt.time, "sleep", lambda s: None)
+    monkeypatch.setattr(gt, "shd_send", refuse)
+    assert gt.send_power_save(gt.PM2["onoff"], first=True) == "PSM NOT SENT: shdctl"
+
+
+def test_mode_none_logs_no_psm_line(tmp_path: Path) -> None:
+    import time
+
+    out = tmp_path / "gpx"
+    probe = _fake_probe(tmp_path, int(time.time() * 1000))
+    assert gt.main(["--mode", "none", "--dir", str(out), "--probe", str(probe)]) == 0
+    (path,) = out.glob("*.log")
+    text = path.read_text()
+    assert "mode=none" in text and "PSM" not in text
