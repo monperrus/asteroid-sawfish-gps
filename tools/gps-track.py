@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""All-day GPS recorder: FLP batches with receiver power save, one GPX file per day (root, on the watch).
+"""All-day GPS recorder: FLP batches, optional receiver power save, one GPX file per day (root, on the watch).
 
     gps-track.py [--config FILE] [--period S] [--collect S] [--dir DIR] [--mode onoff|cyclic|none]
 
@@ -10,11 +10,14 @@ error (exit 2), so a typo never runs silently with the defaults.
 
 Runs `flp-probe track PERIOD COLLECT`, which starts batching in the sensor hub
 and wakes the watch every COLLECT seconds (default 1800) to hand over the
-fixes. After the start and after every collection this script sends the
-receiver's power-save configuration through shd (CFG-PM2, then CFG-RXM
-lpMode=1): the HAL resets it at its own start, and in FLP mode no ACK is
-visible, so it is simply sent again. Between collections the application
-processor is free to sleep.
+fixes. Between collections the application processor is free to sleep.
+
+By default (mode none) the receiver runs at the HAL's settings: the ON/OFF
+power save did not lower a worn day's drain by the pre-registered 1.5 mA
+(README, 2026-12-06). With --mode onoff or cyclic, after the start and after
+every collection this script sends the receiver's power-save configuration
+through shd (CFG-PM2, then CFG-RXM lpMode=1): the HAL resets it at its own
+start, and in FLP mode no ACK is visible, so it is simply sent again.
 
 What the receiver does with the frames cannot be seen from here: in FLP mode
 its ACKs reach no client (README, "All-day track"). What can be seen is that
@@ -264,8 +267,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--period", type=float, default=60, help="FLP batch period, s (default 60)")
     ap.add_argument("--collect", type=float, default=1800, help="collection interval, s (default 1800)")
     ap.add_argument("--dir", type=Path, default=Path("/home/ceres/gps-track"))
-    ap.add_argument("--mode", choices=sorted(PM2) + ["none"], default="onoff",
-                    help="receiver power save (default onoff); none: send no frame, the HAL's defaults")
+    ap.add_argument("--mode", choices=sorted(PM2) + ["none"], default="none",
+                    help="receiver power save (default none: send no frame, the HAL's defaults)")
     ap.add_argument("--probe", default=PROBE)
     first, _ = ap.parse_known_args(argv)
     if first.config.exists():

@@ -353,22 +353,24 @@ timestamp, age and accuracy, never its coordinates. It waits 3 s after `init`
 
 `tools/gps-track.py` records fixes all day while the watch sleeps:
 - the sensor hub batches one fix per 60 s (FLP);
-- the receiver runs in ON/OFF power save, switched off between fixes
-  (`CFG-PM2` v1, update 60 s, search 120 s, then `CFG-RXM lpMode=1`);
-  the receiver ACKs both frames (checked 2026-12-01 in a plain session);
+- the receiver runs at the HAL's own settings (`mode none`): its ON/OFF
+  power save did not pay on a worn day (2026-12-06, below);
 - `flp-probe track` wakes the watch every 30 min with an alarm
   (`CLOCK_BOOTTIME_ALARM`), hands over the batch, and the script writes it to
-  `/home/ceres/gps-track/YYYY-MM-DD.gpx` (root:ceres, 0640) and sends the
-  power-save frames again, since in FLP mode their effect is not visible;
+  `/home/ceres/gps-track/YYYY-MM-DD.gpx` (root:ceres, 0640);
 - `flp-probe` holds a 30 s timed wakelock (`flp-track`) at the start and at
   each collection, covering the flush and its 5 s wait; the script releases
-  it as soon as the batch is written and the frames are sent, so the watch
+  it as soon as the batch is written (and any power-save frames sent), so the watch
   suspends at once instead of staying up the remaining ~25 s (a 39 s awake
   stretch in the 2026-12-02 07:09 trace was this lock).
 
 Each service run is one `<trkseg>`; the file is valid GPX after every
-append. `--mode cyclic` uses the cyclic-tracking frame of the runs above
-instead.
+append. `--mode onoff` puts the receiver in ON/OFF power save, switched
+off between fixes (`CFG-PM2` v1, update 60 s, search 120 s, then
+`CFG-RXM lpMode=1`; the receiver ACKs both frames, checked 2026-12-01 in a
+plain session); `--mode cyclic` uses the cyclic-tracking frame of the runs
+above instead. Either is sent after the start and again after each
+collection, since in FLP mode its effect is not visible.
 
 Next to each GPX, `/home/ceres/gps-track/YYYY-MM-DD.log` keeps the run's
 record, one UTC-stamped line per event: the settings at start (with the

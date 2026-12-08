@@ -143,7 +143,7 @@ def test_config_sets_defaults_and_flags_override(tmp_path: Path) -> None:
 
 def test_missing_config_keeps_builtin_defaults(tmp_path: Path) -> None:
     a = gt.parse_args(["--config", str(tmp_path / "absent.conf")])
-    assert (a.period, a.collect, a.mode) == (60.0, 1800.0, "onoff")
+    assert (a.period, a.collect, a.mode) == (60.0, 1800.0, "none")
 
 
 @pytest.mark.parametrize("text", ["perod = 120\n", "mode = fast\n", "period = soon\n", "period 120\n"])

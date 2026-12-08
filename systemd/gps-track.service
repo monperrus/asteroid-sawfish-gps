@@ -1,5 +1,5 @@
 [Unit]
-Description=All-day GPS track: FLP batches with receiver power save, GPX per day
+Description=All-day GPS track: FLP batches, GPX per day
 Documentation=https://github.com/monperrus/asteroid-sawfish-gps#all-day-track
 After=shd-time.service
 Conflicts=gps-nmea-daemon.service
