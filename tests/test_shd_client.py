@@ -8,6 +8,7 @@ import struct
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from pyubx2 import UBXReader
@@ -154,3 +155,106 @@ def test_a_stale_ack_is_not_taken_for_an_answer(tmp_path: Path) -> None:
     assert s.ctl.send_ubx(frame)
     assert s._await_ack(frame, 2.0) == "NAK"
     s.stop()
+
+
+def _loc(t: int, acc: float = 12.5) -> bytes:
+    return bytes([sc.LOCATION, 0, 0, 0]) + struct.pack("<ffffIff", 1.5, -2.25, 3.0, acc, t, 40.0, 90.0)
+
+
+def test_parse_flp_location_layout() -> None:
+    rec = _loc(1796700000)
+    sv = bytes([sc.SV]) + bytes(31)
+    done = bytes([sc.FLUSH_DONE]) + bytes(31)
+    out = sc.parse_flp(rec + sv + done)
+    assert out[0] == sc.FlpFix(1796700000, 1.5, -2.25, 40.0, 12.5, 3.0, 90.0)
+    assert out[1:] == [sc.SV, sc.FLUSH_DONE]
+    assert sc.parse_flp(rec[:31]) == []
+
+
+class _FakeFlp:
+    """A session whose reads come from a script; boottime advances by each read's timeout."""
+
+    clock: ClassVar[list[float]] = [1000.0]
+
+    def __init__(self, script: list[list[object]], log: list[str]) -> None:
+        self.script, self.log = script, log
+
+    def start(self) -> bool:
+        self.log.append("start")
+        return True
+
+    def read(self, timeout: float) -> list[object]:
+        if self.script:
+            return self.script.pop(0)  # type: ignore[return-value]
+        _FakeFlp.clock[0] += timeout
+        return []
+
+    def off(self) -> bool:
+        self.log.append("off")
+        return True
+
+    def close(self) -> None:
+        self.log.append("close")
+
+
+class _FakeTimer:
+    def __init__(self) -> None:
+        self.sleeps: list[float] = []
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(round(seconds, 1))
+        _FakeFlp.clock[0] += max(seconds, 0)
+
+    def close(self) -> None:
+        self.sleeps.append(-1)
+
+
+def test_flp_cycles_stop_at_the_first_fix_or_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    _FakeFlp.clock = [1000.0]
+    monkeypatch.setattr(sc, "boottime", lambda: _FakeFlp.clock[0])
+    fix = sc.FlpFix(1, 0.0, 0.0, 0.0, 9.0, 0.0, 0.0)
+    scripts = [[[sc.SV], [sc.SV, fix, sc.SV]], []]  # cycle 1: a fix; cycle 2: none until the cap
+    log: list[str] = []
+    timer = _FakeTimer()
+    gen = sc.flp_cycles(120, cap=30, session_factory=lambda: _FakeFlp(scripts.pop(0), log), timer=timer, lock=False)
+    c1 = next(gen)
+    assert c1.fix == fix and c1.records == 3  # up to and including the fix
+    c2 = next(gen)
+    assert c2.fix is None and c2.on_s == 30 and c2.started == 1120.0
+    gen.close()
+    assert log == ["start", "off", "close"] * 2  # the hub is off before each cycle is handed over
+    assert timer.sleeps == [120.0, -1]
+
+
+def test_flp_session_against_a_fake_shd(tmp_path: Path) -> None:
+    shd = FakeShd(tmp_path)
+    data_srv = socket.socket(socket.AF_UNIX)
+    data_srv.bind(str(tmp_path / "flp"))
+    data_srv.listen()
+    s = sc.FlpSession(shd.ctl_path, str(tmp_path / "flp"))
+    conn, _ = data_srv.accept()
+    assert s.start()
+    conn.sendall(_loc(7)[:20])
+    assert s.read(1.0) == []  # half a record waits for the rest
+    conn.sendall(_loc(7)[20:] + bytes([sc.SV]) + bytes(31))
+    got = s.read(1.0)
+    assert [type(r).__name__ for r in got] == ["FlpFix", "int"] and got[0].utc_s == 7  # type: ignore[union-attr]
+    assert s.off()
+    s.close()
+    cmds = [(h, c) for h, c, _ in shd.records]
+    assert cmds == [(sc.FLP, sc.SET_PARAMETER), (sc.FLP, sc.BATCH), (sc.FLP, sc.ACTIVATE),
+                    (sc.FLP, sc.DEACTIVATE), (sc.GPS, sc.DEACTIVATE)]
+    assert shd.records[1][2] == b""  # set batch: length field 0, as the HAL sends it
+
+
+def test_flp_cycles_accuracy_target_keeps_the_best_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    _FakeFlp.clock = [1000.0]
+    monkeypatch.setattr(sc, "boottime", lambda: _FakeFlp.clock[0])
+    rough, better, good = (sc.FlpFix(i, 0.0, 0.0, 0.0, acc, 0.0, 0.0) for i, acc in ((1, 65.0), (2, 30.0), (3, 12.0)))
+    scripts = [[[rough], [better], [good]], [[rough, better]]]
+    log: list[str] = []
+    gen = sc.flp_cycles(120, cap=30, session_factory=lambda: _FakeFlp(scripts.pop(0), log),
+                        timer=_FakeTimer(), lock=False, accuracy=15)
+    assert next(gen).fix == good
+    assert next(gen).fix == better  # the target never came: the best one by the cap
+    gen.close()

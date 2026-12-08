@@ -2,6 +2,8 @@
 """A client of shd's sockets for the GPS receiver, with no vendor HAL and no libhybris (root, on the watch).
 
     shd_client.py gps [--seconds 20] [--power-save] [--nmea] [--json]
+    shd_client.py flp-batch [--seconds 600] [--json]
+    shd_client.py flp-cycle [--period 120] [--cycles 3] [--cap 120] [--json]
 
 `gps` starts the receiver as gps.default.so does (activate handle 0x25, then
 the HAL's start configuration, each frame checked for ACK-ACK or ACK-NAK on
@@ -20,6 +22,22 @@ shd's sockets (docs/shd-protocol.md):
 - /dev/socket/shdgpsdata carries the receiver's output, UBX and NMEA, to
   every connected client, the answers to our frames included.
 
+`flp-batch` runs the hub's batched location (handle 0x2d) for SECONDS as
+flp.default.so does (set parameter `03 02`, set batch {1000 ms, 15},
+activate), flushes, stops, and counts the records. `flp-cycle` is the
+on/off cycle the HAL runs for periods of a minute and more, ours: switch
+0x2d on, wait for the first location record or CAP seconds, switch 0x2d and
+0x25 off, sleep until the next due time on one CLOCK_BOOTTIME_ALARM timer,
+which wakes a suspended watch. Between the hub's reports (every 8 s, each
+an interrupt that wakes the watch) and during the off time nothing here
+holds the watch awake. Both print counts and times, never positions.
+--accuracy M keeps the hub on until a location of M metres or better (or
+CAP); the default 0 keeps the first one, as the HAL does.
+
+/dev/socket/shdflpdata carries 32-byte records; byte 0 is the type: 0 a
+location (sent only with a fix), 1 satellite view, 0x80 flush complete
+(flp.default.so's FLPLocationIf::parseLocationData).
+
 The start configuration is the HAL's, as captured on shdctl (2026-11-29),
 MGA-INI-TIME-UTC built from the system clock. Nothing here sends a position
 anywhere.
@@ -29,22 +47,31 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import json
+import os
 import select
 import socket
 import struct
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 SHDCTL = "/dev/socket/shdctl"
 SHDGPSDATA = "/dev/socket/shdgpsdata"
+SHDFLPDATA = "/dev/socket/shdflpdata"
 RECORD = 0x414
 ACK_LEN = 0x418
 PAYLOAD_LEN_OFFSET = 144
 GPS = 0x25
-ACTIVATE, DEACTIVATE, SET_PARAMETER = 0, 1, 4
+FLP = 0x2D
+ACTIVATE, DEACTIVATE, SET_PARAMETER, BATCH, FLUSH = 0, 1, 4, 10, 11
+FLP_RECORD = 32
+LOCATION, SV, FLUSH_DONE = 0x00, 0x01, 0x80
+CLOCK_BOOTTIME_ALARM = 9  # linux/time.h; not in Python's time module
+WAKE_LOCK, WAKE_UNLOCK = "/sys/power/wake_lock", "/sys/power/wake_unlock"
 
 # gps.default.so's session start, in its order (shdctl capture, 2026-11-29),
 # after it activates 0x25. MGA-INI-TIME-UTC follows, built from the clock.
@@ -279,6 +306,222 @@ class GpsSession:
             self.data.close()
 
 
+@dataclass(frozen=True)
+class FlpFix:
+    """One location record. Time: the hub's clock, UTC once shd-time has set it; whole seconds."""
+
+    utc_s: int
+    lat: float
+    lon: float
+    alt: float
+    acc: float
+    speed: float
+    bearing: float
+
+
+def parse_flp(data: bytes) -> list[FlpFix | int]:
+    """32-byte records -> a FlpFix per location record, the type byte for any other record.
+
+    Location layout, from FLPLocationIf::parseLocationData (flp.default.so):
+    f32 latitude at 4, longitude at 8, speed at 0xc, accuracy at 0x10,
+    u32 seconds at 0x14, f32 altitude at 0x18, bearing at 0x1c.
+    """
+    out: list[FlpFix | int] = []
+    for i in range(0, len(data) - FLP_RECORD + 1, FLP_RECORD):
+        r = data[i : i + FLP_RECORD]
+        if r[0] == LOCATION:
+            lat, lon, speed, acc, t, alt, bearing = struct.unpack_from("<ffffIff", r, 4)
+            out.append(FlpFix(t, lat, lon, alt, acc, speed, bearing))
+        else:
+            out.append(r[0])
+    return out
+
+
+def boottime() -> float:
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def wake_lock(name: str, seconds: float) -> None:
+    """A timed kernel wake lock: it lapses by itself if we die holding it."""
+    with open(WAKE_LOCK, "w") as f:
+        f.write(f"{name} {int(seconds * 1e9)}")
+
+
+def wake_unlock(name: str) -> None:
+    with open(WAKE_UNLOCK, "w") as f:
+        f.write(name)
+
+
+class FlpSession:
+    """The hub's batched location (0x2d) through shd, no HAL."""
+
+    def __init__(self, ctl_path: str = SHDCTL, data_path: str = SHDFLPDATA) -> None:
+        self.data = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.data.connect(data_path)
+        self.ctl = Ctl(ctl_path)
+        self.buf = b""
+
+    def fileno(self) -> int:
+        return self.data.fileno()
+
+    def start(self, mode: int = 2, period_ms: int = 1000, batch: int = 15) -> bool:
+        """The HAL's start: set parameter `03 <mode>`, set batch, activate; True if shd took all three."""
+        return (self.ctl.command(FLP, SET_PARAMETER, bytes([3, mode]))
+                and self.ctl.command(FLP, BATCH, struct.pack("<II", period_ms, batch), length=0)
+                and self.ctl.command(FLP, ACTIVATE))
+
+    def read(self, timeout: float) -> list[FlpFix | int]:
+        """Records that arrive within timeout ([] if none); raises EOFError when shd closed the stream."""
+        r, _, _ = select.select([self.data], [], [], max(timeout, 0))
+        if not r:
+            return []
+        chunk = self.data.recv(4096)
+        if not chunk:
+            raise EOFError("shdflpdata closed")
+        self.buf += chunk
+        whole = len(self.buf) - len(self.buf) % FLP_RECORD
+        records, self.buf = self.buf[:whole], self.buf[whole:]
+        return parse_flp(records)
+
+    def flush(self) -> bool:
+        return self.ctl.command(FLP, FLUSH, length=0)
+
+    def off(self) -> bool:
+        """Deactivate 0x2d and 0x25, as the HAL does."""
+        return self.ctl.command(FLP, DEACTIVATE) & self.ctl.command(GPS, DEACTIVATE)
+
+    def close(self) -> None:
+        self.ctl.close()
+        self.data.close()
+
+
+def flp_batch(seconds: float, session: FlpSession | None = None) -> dict:
+    """One continuous batch: every record for SECONDS, then a flush."""
+    s = session or FlpSession()
+    kinds: collections.Counter[str] = collections.Counter()
+    fixes: list[FlpFix] = []
+    t0 = boottime()
+    try:
+        out: dict = {"start": s.start()}
+        flushed_at = None
+        while True:
+            now = boottime()
+            if flushed_at is None and now - t0 >= seconds:
+                out["flush"] = s.flush()
+                flushed_at = now
+            if flushed_at is not None and (kinds["flush_done"] or now - flushed_at >= 5):
+                break
+            for r in s.read(1.0):
+                if isinstance(r, FlpFix):
+                    fixes.append(r)
+                    kinds["location"] += 1
+                else:
+                    kinds[{SV: "sv", FLUSH_DONE: "flush_done"}.get(r, f"type_{r:#x}")] += 1
+    finally:
+        out["off"] = s.off()
+        s.close()
+    out.update(elapsed_s=round(boottime() - t0, 1), records=dict(kinds))
+    out.update(fix_summary(fixes))
+    return out
+
+
+def fix_summary(fixes: list[FlpFix]) -> dict:
+    """Counts, accuracy and time span of fixes; no positions."""
+    if not fixes:
+        return {"fixes": 0}
+    acc = sorted(f.acc for f in fixes)
+    return {"fixes": len(fixes), "acc_median_m": acc[len(acc) // 2],
+            "first_utc": fixes[0].utc_s, "last_utc": fixes[-1].utc_s,
+            "hub_minus_system_s": round(fixes[-1].utc_s - time.time())}
+
+
+class AlarmTimer:
+    """One CLOCK_BOOTTIME_ALARM timerfd (root): its expiry wakes a suspended watch."""
+
+    def __init__(self) -> None:
+        self.fd = os.timerfd_create(CLOCK_BOOTTIME_ALARM, flags=os.TFD_CLOEXEC)
+
+    def sleep(self, seconds: float) -> None:
+        if seconds <= 0:
+            return
+        os.timerfd_settime(self.fd, initial=seconds)
+        os.read(self.fd, 8)
+
+    def close(self) -> None:
+        os.close(self.fd)
+
+
+@dataclass
+class Cycle:
+    """One on/off cycle: when it began (boottime), how long 0x2d was on, the fix if any."""
+
+    started: float
+    on_s: float
+    fix: FlpFix | None
+    records: int
+
+
+LOCK = "shd-flp-cycle"
+
+
+def flp_cycles(period: float, cap: float = 120.0, session_factory=FlpSession,
+               timer: AlarmTimer | None = None, lock: bool = True,
+               accuracy: float = 0.0) -> Generator[Cycle, None, None]:
+    """Endless on/off cycles at PERIOD seconds: 0x2d on until a location or CAP, then off until the next due time.
+
+    ACCURACY 0 keeps the first location, as the HAL does; above 0 the hub
+    stays on until a location reports that accuracy (m) or better, or CAP,
+    and the cycle keeps the best one seen. The first location after a start
+    is the roughest (60-70 m indoors 2026-12-08, against 12 m once running).
+
+    A timed wake lock covers the steps between the alarm and the hub's first
+    report, and between the fix and the timer being armed (the caller writes
+    the fix meanwhile); nothing is held while waiting for reports or off.
+    """
+    timer = timer or AlarmTimer()
+    due = boottime()
+    try:
+        while True:
+            if lock:
+                wake_lock(LOCK, 10)
+            started = boottime()
+            s = session_factory()
+            fix: FlpFix | None = None
+            records = 0
+            try:
+                if not s.start():
+                    raise OSError("shd did not take the FLP start")
+                if lock:
+                    wake_unlock(LOCK)
+                done = False
+                while not done and (left := started + cap - boottime()) > 0:
+                    for r in s.read(min(left, 10.0)):
+                        records += 1
+                        if isinstance(r, FlpFix):
+                            if fix is None or r.acc < fix.acc:
+                                fix = r
+                            if accuracy <= 0 or r.acc <= accuracy:
+                                done = True
+                                break
+                if lock:
+                    wake_lock(LOCK, 10)
+            finally:
+                s.off()
+                s.close()
+            yield Cycle(started, round(boottime() - started, 1), fix, records)
+            due += period
+            while due < boottime():  # a cycle longer than the period: skip what is past
+                due += period
+            if lock:
+                wake_unlock(LOCK)
+            timer.sleep(due - boottime())
+    finally:
+        timer.close()
+        if lock:
+            with contextlib.suppress(OSError):
+                wake_unlock(LOCK)
+
+
 def gps_summary(seconds: float, power_save: bool, print_nmea: bool) -> dict:
     s = GpsSession()
     try:
@@ -303,6 +546,21 @@ def gps_summary(seconds: float, power_save: bool, print_nmea: bool) -> dict:
     return out
 
 
+def cycle_summary(period: float, cycles: int, cap: float, accuracy: float = 0.0) -> dict:
+    out: list[dict] = []
+    t0 = boottime()
+    gen = flp_cycles(period, cap, accuracy=accuracy)
+    try:
+        for c in gen:
+            out.append({"at_s": round(c.started - t0, 1), "on_s": c.on_s, "records": c.records,
+                        "fix": c.fix is not None, "acc_m": c.fix.acc if c.fix else None})
+            if len(out) == cycles:
+                break
+    finally:
+        gen.close()
+    return {"period": period, "cap": cap, "accuracy": accuracy, "cycles": out, "elapsed_s": round(boottime() - t0, 1)}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -311,8 +569,22 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--power-save", action="store_true")
     g.add_argument("--nmea", action="store_true", help="print the sentences (positions: on the watch only)")
     g.add_argument("--json", action="store_true")
+    b = sub.add_parser("flp-batch", help="one continuous hub batch, then a flush; counts only")
+    b.add_argument("--seconds", type=float, default=600)
+    b.add_argument("--json", action="store_true")
+    c = sub.add_parser("flp-cycle", help="on/off cycles at PERIOD s, asleep between them; counts and times only")
+    c.add_argument("--period", type=float, default=120)
+    c.add_argument("--cycles", type=int, default=3)
+    c.add_argument("--cap", type=float, default=120, help="longest on time without a fix, s (the HAL's: 120)")
+    c.add_argument("--accuracy", type=float, default=0, help="stay on for a fix this good, m (0: the first, as the HAL)")
+    c.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    res = gps_summary(a.seconds, a.power_save, a.nmea)
+    if a.cmd == "gps":
+        res = gps_summary(a.seconds, a.power_save, a.nmea)
+    elif a.cmd == "flp-batch":
+        res = flp_batch(a.seconds)
+    else:
+        res = cycle_summary(a.period, a.cycles, a.cap, a.accuracy)
     if a.json:
         print(json.dumps(res))
     else:

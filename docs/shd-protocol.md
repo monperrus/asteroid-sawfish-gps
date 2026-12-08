@@ -160,7 +160,25 @@ mode"), whatever period its client asks for. The client's period only
 drives the HAL's own duty cycle (below).
 
 `shdflpdata` carries 32-byte records; the first byte is the type: `0` a
-location, `1` satellite view (SV), otherwise flush complete. While `0x2d`
+location, `1` satellite view (SV), `0x80` flush complete. The HAL treats a
+location record as a fix (indoors, with no fix, none came in 120 s). Its
+layout, as `FLPLocationIf::parseLocationData` reads it (not yet checked
+against a capture outdoors):
+
+| Offset | Type | Field |
+|---|---|---|
+| 0 | u8 | type, 0 |
+| 4 | f32 | latitude, degrees |
+| 8 | f32 | longitude, degrees |
+| 0xc | f32 | speed, m/s |
+| 0x10 | f32 | accuracy, m |
+| 0x14 | u32 | time, seconds on the hub's clock (UTC once set, below) |
+| 0x18 | f32 | altitude, m (0: none) |
+| 0x1c | f32 | bearing, degrees (0: none) |
+
+For a client period of 60 s and more the HAL switches the GPS off at the
+first location record (its "GPS close" timer); below that it keeps it on
+and skips records to the period. While `0x2d`
 is active the hub produces about two records a second (one location, one
 SV, with or without a fix) and pushes them in reports of up to 512 bytes
 (16 records). Each 512-byte report takes four messages over SPI, each one
