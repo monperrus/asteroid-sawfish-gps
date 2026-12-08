@@ -518,6 +518,40 @@ vehicles; Bluetooth off, the wake-floor patches in (idle 2.4 mA). Off USB
   wakes would not move the drain much; a longer period or motion gating
   (FLP off when still) would.
 
+### ON/OFF power save on a worn day (2026-12-06, pre-registered)
+
+Same as 2026-12-05 but `mode = onoff` in `/etc/gps-track.conf`
+(`prereg/2026-12-06-worn-day-onoff.md`); worn, off USB from 03:45 UTC,
+`gps-track` 10:07 UTC to 03:00 UTC the next day (stopped by a
+`systemd-run` timer); data per battery-logger interval:
+[data/2026-12-06-gps-day.csv](data/2026-12-06-gps-day.csv) (no positions).
+- Deviation: Bluetooth was on until 12:25 UTC (`bluesleep` in the wakeup
+  sources, 94 Bluetooth wakes): 17.0 mA, 91.9 % suspended over those 2.3 h.
+  The comparison uses the stretch after it, 12:25–02:52 UTC, 14.45 h.
+- Deviation: the journal kept only the run's last hour, so the frames'
+  ACKs at start are not on record; the file held `onoff` (changed
+  2026-12-05 22:24 UTC) before the service started.
+- **12.2 mA** (176 mAh in 14.45 h), 98.2 % suspended; intervals 10.7 to
+  13.3 mA when not in use. Battery 80 % → 38 %.
+- 10 power-key wakes, 177 s awake: key-corrected **12.0 mA**, against
+  13.3 mA on 2026-12-05: **1.3 mA lower**. Over the whole GPS stretch,
+  Bluetooth included: 12.8 mA, key-corrected 12.5 mA, 0.8 mA lower.
+- Fixes: 316 of 433 due (73 %), 22 per hour, as on 2026-12-05; median
+  gap 162 s (the HAL delivers about one fix per 160 s at period 120),
+  longest 21 min. Accuracy: median 40 m, 90th percentile 62 m, 6 of 316
+  ≤ 20 m. The GPX (361 points, one `<trkseg>`) passes `xmllint --noout`.
+- Wakes: 48 per hour, 45 of them RTC alarms (as on 2026-12-05, 44), 321 s
+  awake in all; 395 aborted suspends.
+
+Verdict against the pre-registration:
+- **The drain is not 1.5 mA lower** (1.3 mA key-corrected, the Bluetooth-free
+  stretch); 73 % of the due fixes (≥ 65 % holds). Decision rule: keep
+  `mode = none` in [systemd/gps-track.conf](systemd/gps-track.conf); the
+  receiver's ON/OFF power save does not pay under the HAL's own duty cycle
+  at 120 s. One day against one day, different skies and use (2026-12-06
+  includes evening hours at rest): not significant either way.
+- The watch's `/etc/gps-track.conf` is back to `mode = none` (2026-12-08).
+
 Install (root on the watch): `flp-probe` and `gps-track.py` in
 `/home/ceres/.local/bin`, `systemd/gps-track.service` in
 `/etc/systemd/system`, optionally `systemd/gps-track.conf` as
@@ -576,3 +610,7 @@ NMEA and UBX captures contain the watch's position: keep them out of git
 - 2026-11-29: power: GPS about 10 mA, staying awake about 65 mA.
 - 2026-11-30: FLP batching works once the HAL's start-up race is avoided,
   also while the watch sleeps; its timestamps are on the hub's unset clock.
+- 2026-12-05: worn day, one fix per 120 s, HAL defaults: 14.1 mA, 73 % of
+  due fixes.
+- 2026-12-06: pre-registered worn day with ON/OFF power save: 1.3 mA lower,
+  under the 1.5 mA bar; `mode = none` stays.
