@@ -25,8 +25,9 @@ A **u-blox M8**, polled with `UBX-MON-VER` (`tools/shd-ubx.py mon-ver`):
 
 The vendor HAL's `/system/etc/u-blox.conf` agrees (`RECEIVER_GENERATION 8`).
 Frames sent to it must use the protocol 18.00 layouts. `CFG-PM2`, for
-example, is 44 bytes, not the 48 bytes of newer firmware; see
-`docs/shd-protocol.md`, "Frames for a protocol 18.00 receiver".
+example, is NAKed when its version byte does not match its length (44 bytes
+for version 1, 48 for version 2); see `docs/shd-protocol.md`, "Frames for a
+protocol 18.00 receiver".
 The receiver keeps ephemeris, almanac, time and position through HAL stops
 and a sensor-hub power cycle, as if on a backup supply, so most sessions are
 hot starts.
@@ -583,6 +584,7 @@ needs `python3-core`.
 | `tools/shd-ubx.py` | send one UBX frame to the receiver: `mon-ver`, `reset hot\|warm\|cold`, `raw HEX` |
 | `tools/flp-timeline.sh PERIOD_S SECONDS OUT [GRACE_S]` | one HAL FLP session off USB, with the HAL's on/off events from logcat, hub messages, drain and suspended % |
 | `tools/shd-flp.py run [--period-ms] [--batch] [--mode] [--seconds]` | drive the hub's FLP handle `0x2d` without the HAL and count its reports and `mcu_commu` messages (sizes only, never contents); `off` switches it off |
+| `tools/shd_client.py gps [--seconds] [--power-save] [--nmea] [--json]` | start the receiver with no HAL and no libhybris (activate `0x25`, the HAL's start configuration, each frame checked for ACK/NAK), read it, stop it; prints the answers, sentence counts, fixed RMC and NAV-PVT power-save states; importable (`GpsSession`) |
 | `tools/shd-time.py` | read (`get`) or set (`set`) the sensor hub's clock, which stamps the FLP fixes; `systemd/shd-time.{service,timer}` set it at boot (install as root: script in `/usr/local/bin`, units in `/etc/systemd/system`, then `systemctl enable --now shd-time.timer`) |
 | `tools/gps-track.py` | all-day recorder: `flp-probe track` + receiver power save, one GPX per day (see "All-day track") |
 | `tools/ttff.py` | one time-to-first-fix measurement, CSV line out; `--inject` injects broadcast ephemeris after the reset |
