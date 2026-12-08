@@ -2,9 +2,10 @@
 """All-day GPS recorder: FLP batches, optional receiver power save, one GPX file per day (root, on the watch).
 
     gps-track.py [--config FILE] [--period S] [--collect S] [--dir DIR] [--mode onoff|cyclic|none]
+                 [--backend hal|shd] [--cap S] [--accuracy M]
 
 Settings: /etc/gps-track.conf (or --config FILE), one `key = value` per line
-for period, collect, mode, dir, `#` comments; flags override it, and without
+for period, collect, mode, dir, backend, cap, accuracy, `#` comments; flags override it, and without
 the file the built-in defaults apply. A key or value it does not know is an
 error (exit 2), so a typo never runs silently with the defaults.
 
@@ -28,6 +29,18 @@ and the stop go to DIR/YYYY-MM-DD.log (local date, same owner and mode as the
 GPX, one line each, UTC time first), and to stderr for the journal. The
 journal keeps only hours on the watch; this file stays with the day's track.
 
+--backend shd drops the HAL: shd_client.py (next to this script) runs the
+hub's batched location itself, one on/off cycle per PERIOD: on until the
+first location (or, with --accuracy M, the first of M metres or better)
+or CAP seconds (default 120, the HAL's), then the GPS off
+in the hub and the watch asleep until the next due time, woken by one
+CLOCK_BOOTTIME_ALARM timer. Each fix is written as it comes (COLLECT does
+not apply), each cycle is a line in the day log (on time, records, fix,
+accuracy). The fix's time is the hub's clock; when that is over an hour
+from the system clock (shd-time has not set it), the system time is used
+and the log says so. --mode must be none: there is no receiver
+configuration in this path.
+
 Fixes go to DIR/YYYY-MM-DD.gpx (default /home/ceres/gps-track; the fix's
 local date), owner root, group ceres, mode 0640. Each run of the service is
 one <trkseg>. The file is valid GPX after every append: the closing tags are
@@ -41,6 +54,7 @@ from __future__ import annotations
 
 import argparse
 import grp
+import importlib.util
 import os
 import signal
 import socket
@@ -49,12 +63,13 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 PROBE = "/home/ceres/.local/bin/flp-probe"
 CONFIG = Path("/etc/gps-track.conf")
-CONFIG_KEYS = ("period", "collect", "mode", "dir")
+CONFIG_KEYS = ("period", "collect", "mode", "dir", "backend", "cap", "accuracy")
+HUB_CLOCK_TOLERANCE_S = 3600
 WAKE_UNLOCK = "/sys/power/wake_unlock"
 PROBE_LOCK = "flp-track"  # flp-probe's 30 s timed wakelock at START and at each collection
 # CFG-PM2 version 1 (44 bytes, protocol 18.00); see docs/shd-protocol.md
@@ -85,7 +100,7 @@ class Fix:
     acc: float
 
     def trkpt(self) -> str:
-        t = datetime.fromtimestamp(self.utc_ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        t = datetime.fromtimestamp(self.utc_ms / 1000, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         return (
             f'<trkpt lat="{self.lat:.7f}" lon="{self.lon:.7f}"><ele>{self.alt:.1f}</ele>'
             f"<time>{t}</time><extensions><acc>{self.acc:.1f}</acc></extensions></trkpt>\n"
@@ -245,7 +260,7 @@ class RunLog:
 
     def __call__(self, msg: str) -> None:
         log(msg)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         path = self.dir / f"{now.astimezone():%Y-%m-%d}.log"
         try:
             new = not path.exists()
@@ -269,6 +284,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--dir", type=Path, default=Path("/home/ceres/gps-track"))
     ap.add_argument("--mode", choices=sorted(PM2) + ["none"], default="none",
                     help="receiver power save (default none: send no frame, the HAL's defaults)")
+    ap.add_argument("--backend", choices=("hal", "shd"), default="hal",
+                    help="hal: flp-probe and the vendor FLP HAL (default); shd: shd_client.py's on/off cycle, no HAL")
+    ap.add_argument("--cap", type=float, default=120,
+                    help="--backend shd: longest on time without a fix, s (default 120, the HAL's)")
+    ap.add_argument("--accuracy", type=float, default=0,
+                    help="--backend shd: stay on for a fix this good, m (default 0: the first fix, as the HAL)")
     ap.add_argument("--probe", default=PROBE)
     first, _ = ap.parse_known_args(argv)
     if first.config.exists():
@@ -291,7 +312,52 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                 ap.error(f"{where}: {key}: {value!r} is not one of {', '.join(act.choices)}")
             defaults[key] = v
         ap.set_defaults(**defaults)
-    return ap.parse_args(argv)
+    a = ap.parse_args(argv)
+    if a.backend == "shd" and a.mode != "none":
+        ap.error("--backend shd sends no receiver configuration: --mode must be none")
+    return a
+
+
+def load_shd_client(directory: Path):
+    path = directory / "shd_client.py"
+    spec = importlib.util.spec_from_file_location("shd_client", path)
+    if spec is None or spec.loader is None:
+        raise OSError(f"{path}: not found")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["shd_client"] = module  # its dataclasses look themselves up here
+    spec.loader.exec_module(module)
+    return module
+
+
+def fix_from_flp(f, now: float) -> tuple[Fix, str]:  # f: shd_client.FlpFix
+    """A GPX fix from a hub location record; the second item says when the hub clock was not used."""
+    t, note = float(f.utc_s), ""
+    if abs(t - now) > HUB_CLOCK_TOLERANCE_S:
+        t, note = now, f" hub_clock_off_by={f.utc_s - now:.0f}s"
+    return Fix(int(t * 1000), f.lat, f.lon, f.alt, f.acc), note
+
+
+def run_shd(a: argparse.Namespace, rec: Recorder, run_log: RunLog, config: str, client=None) -> int:
+    sc = client or load_shd_client(Path(__file__).resolve().parent)
+    run_log(f"START backend=shd period={a.period:g} cap={a.cap:g} accuracy={a.accuracy:g} config={config}")
+
+    def on_term(*_: object) -> None:
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, on_term)
+    cycles = sc.flp_cycles(a.period, a.cap, accuracy=a.accuracy)
+    try:
+        for c in cycles:
+            if c.fix is None:
+                run_log(f"CYCLE on={c.on_s:g}s records={c.records} fix=0")
+                continue
+            fix, note = fix_from_flp(c.fix, time.time())
+            written = rec.add([fix])
+            run_log(f"CYCLE on={c.on_s:g}s records={c.records} fix=1 acc={c.fix.acc:.0f} written={written}{note}")
+    finally:
+        cycles.close()
+        run_log("STOP backend=shd")
+    return 0
 
 
 def main(argv: list[str]) -> int:
@@ -304,6 +370,8 @@ def main(argv: list[str]) -> int:
     rec = Recorder(a.dir, group)
     run_log = RunLog(a.dir, group)
     config = str(a.config) if a.config.exists() else "built-in"
+    if a.backend == "shd":
+        return run_shd(a, rec, run_log, config)
     child = subprocess.Popen(
         [a.probe, "track", str(a.period), str(a.collect)], stdout=subprocess.PIPE, text=True, bufsize=1
     )

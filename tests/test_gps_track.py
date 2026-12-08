@@ -208,3 +208,51 @@ def test_mode_none_logs_no_psm_line(tmp_path: Path) -> None:
     (path,) = out.glob("*.log")
     text = path.read_text()
     assert "mode=none" in text and "PSM" not in text
+
+
+def test_shd_backend_refuses_a_power_save_mode(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        gt.parse_args(["--config", str(tmp_path / "absent"), "--backend", "shd", "--mode", "onoff"])
+    a = gt.parse_args(["--config", str(tmp_path / "absent"), "--backend", "shd"])
+    assert (a.backend, a.cap, a.mode) == ("shd", 120.0, "none")
+
+
+def test_fix_from_flp_uses_the_hub_clock_unless_it_is_unset() -> None:
+    from types import SimpleNamespace
+
+    now = 1796700000.0
+    f = SimpleNamespace(utc_s=1796699990, lat=1.0, lon=2.0, alt=3.0, acc=4.0)
+    assert gt.fix_from_flp(f, now) == (gt.Fix(1796699990000, 1.0, 2.0, 3.0, 4.0), "")
+    f.utc_s = 946684800 + 50  # 2000-01-01: the hub's clock after a power-up
+    fix, note = gt.fix_from_flp(f, now)
+    assert fix.utc_ms == int(now * 1000) and "hub_clock_off_by=" in note
+
+
+def test_run_shd_writes_each_fix_and_logs_each_cycle(tmp_path: Path) -> None:
+    import time
+    from types import SimpleNamespace
+
+    t = int(time.time())
+    fixes = [SimpleNamespace(utc_s=t, lat=0.001, lon=0.002, alt=10.0, acc=8.0), None]
+    closed: list[bool] = []
+
+    def cycles(period: float, cap: float, accuracy: float):  # type: ignore[no-untyped-def]
+        try:
+            for f in fixes:
+                yield SimpleNamespace(on_s=12.5 if f else cap, records=3, fix=f)
+        finally:
+            closed.append(True)
+
+    client = SimpleNamespace(flp_cycles=cycles)
+    a = gt.parse_args(["--config", str(tmp_path / "absent"), "--backend", "shd", "--dir", str(tmp_path)])
+    assert gt.run_shd(a, gt.Recorder(tmp_path), gt.RunLog(tmp_path), "built-in", client=client) == 0
+    assert closed == [True]
+    assert segments(tmp_path / f"{gt.local_day(t * 1000)}.gpx") == [1]
+    (log,) = tmp_path.glob("*.log")
+    lines = [ln.split(" ", 1)[1] for ln in log.read_text().splitlines()]
+    assert lines == [
+        "START backend=shd period=60 cap=120 accuracy=0 config=built-in",
+        "CYCLE on=12.5s records=3 fix=1 acc=8 written=1",
+        "CYCLE on=120s records=3 fix=0",
+        "STOP backend=shd",
+    ]
