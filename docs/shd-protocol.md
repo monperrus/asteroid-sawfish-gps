@@ -67,6 +67,15 @@ check who sent a record, only that its payload length is right.
 `tools/shd-ubx.py` builds such records: `mon-ver`, `reset hot|warm|cold`,
 `raw HEX`.
 
+The HAL is not needed for the receiver to stream. Checked on the watch
+2026-12-08, indoors, no HAL process running, the receiver off: a client
+connected to `shdgpsdata` and sent activate (command 0) on `0x25`, and
+within 8 s the stream ran at 1 Hz. 14439 bytes came in over 20 s: RMC, VTG,
+GGA, GLL, GSA and GSV sentences, which are the receiver's own default
+output. A `MON-VER` poll sent then was answered (`0a04`) to that client, and
+two `ACK-ACK` came in. Deactivate (command 1) stopped it. That client sees
+the receiver's ACKs; while the HAL runs, the HAL is that client.
+
 ## What the HAL sends at session start
 
 Decoded with pyubx2 (`tools/decode-shd-capture.py`): `CFG-PRT`, `CFG-PMS`,
