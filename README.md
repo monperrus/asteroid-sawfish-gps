@@ -567,6 +567,49 @@ Verdict against the pre-registration:
   includes evening hours at rest): not significant either way.
 - The watch's `/etc/gps-track.conf` is back to `mode = none` (2026-12-08).
 
+### Our on/off cycle on a worn day (2026-12-08, pre-registered)
+
+`gps-track --backend shd` (`shd_client.py`'s cycle, no HAL, no `flp-probe`),
+`period = 120`, `cap = 120`, `accuracy = 0`, `mode = none`
+(`prereg/2026-12-08-worn-day-shd-cycle.md`); worn, Bluetooth off, no ssh
+login, `shd-time.timer` active. Off USB 10:09–00:33 UTC, 14.4 h; data per
+battery-logger interval:
+[data/2026-12-08-gps-day.csv](data/2026-12-08-gps-day.csv) (no positions;
+`hub_wakes` counts wakes by the hub's `spidev wake irq` alone).
+- **18.8 mA** (271 mAh in 14.4 h), 98.5 % suspended. Battery 100 % → 27 %.
+- 20 power-key wakes, 314 s awake: key-corrected **18.5 mA**, against
+  13.3 mA (2026-12-05) and 12.0 mA (2026-12-06): **5.2 mA higher**.
+- Fixes: 227 of 432 due (53 %), 16 per hour; median gap 240 s, longest
+  8 min. Accuracy median 42 m, 90th percentile 61 m, 9 of 227 ≤ 20 m.
+- On time per cycle (`CYCLE on=`): median **151 s**, 201 of 227 cycles
+  ≥ 140 s; the hub's FLP on 61 % of the stretch. On USB (awake) the same
+  cycle took 5 to 6 s.
+- Wakes: 37 per hour, 539 in all, 451 s awake: 240 RTC alarms (17 per
+  hour, one per cycle), 202 by the hub alone, about one per cycle, about
+  150 s after the alarm. No `flp-probe-hal` lock, no `flp-probe` process.
+- Step 4a, first 30 min off USB: 9 RTC-alarm wakes for 8 cycles (15 ± 5
+  expected at period 120; the cycle ran every 240 s, below).
+
+Why: while the watch is suspended, the hub's 8 s reports do not reach it.
+The hub keeps them and wakes the watch once, about 150 s after `0x2d` is
+switched on; the location record comes in that batch, so the cycle ends
+there instead of at the first fix. The cap does not cut it: the read waits
+on a timeout that stops in suspend. A cycle over 120 s makes the next due
+time skip one period, so the cycle ran every 240 s with the receiver and the
+hub on most of it. The HAL avoids this by holding `flp-probe-hal` awake
+until its fix (132 aborted suspends on 2026-12-05), on 16 s median.
+
+Verdict against the pre-registration:
+- **Not 2 mA lower** (5.2 mA higher, key-corrected) and **53 % of due fixes**
+  (under 65 %): both predictions fail. Decision rule: keep `hal`; the
+  watch's `/etc/gps-track.conf` is back to `backend = hal` (2026-12-09).
+  One day against two; the gap is far wider than the day-to-day spread
+  (12.0–13.3 mA).
+- The cycle's on time says where the drain is: our client must see the
+  location while the watch sleeps, by holding a wake lock from `0x2d` on
+  until the fix (as the HAL does) or by making the hub wake the watch on
+  each report.
+
 Install (root on the watch): `flp-probe` and `gps-track.py` in
 `/home/ceres/.local/bin`, `systemd/gps-track.service` in
 `/etc/systemd/system`, optionally `systemd/gps-track.conf` as
@@ -631,3 +674,6 @@ NMEA and UBX captures contain the watch's position: keep them out of git
   due fixes.
 - 2026-12-06: pre-registered worn day with ON/OFF power save: 1.3 mA lower,
   under the 1.5 mA bar; `mode = none` stays.
+- 2026-12-08: pre-registered worn day with our on/off cycle (no HAL):
+  18.8 mA, 53 % of due fixes; the hub's reports wait for a wake while the
+  watch sleeps, so each cycle stays on 151 s. `backend = hal` stays.
