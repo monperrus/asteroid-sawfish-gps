@@ -3,7 +3,7 @@
 
     shd_client.py gps [--seconds 20] [--power-save] [--nmea] [--json]
     shd_client.py flp-batch [--seconds 600] [--json]
-    shd_client.py flp-cycle [--period 120] [--cycles 3] [--cap 120] [--json]
+    shd_client.py flp-cycle [--period 120] [--cycles 3] [--cap 120] [--peek 8] [--json]
 
 `gps` starts the receiver as gps.default.so does (activate handle 0x25, then
 the HAL's start configuration, each frame checked for ACK-ACK or ACK-NAK on
@@ -26,11 +26,13 @@ shd's sockets (docs/shd-protocol.md):
 flp.default.so does (set parameter `03 02`, set batch {1000 ms, 15},
 activate), flushes, stops, and counts the records. `flp-cycle` is the
 on/off cycle the HAL runs for periods of a minute and more, ours: switch
-0x2d on, wait for the first location record or CAP seconds, switch 0x2d and
-0x25 off, sleep until the next due time on one CLOCK_BOOTTIME_ALARM timer,
-which wakes a suspended watch. Between the hub's reports (every 8 s, each
-an interrupt that wakes the watch) and during the off time nothing here
-holds the watch awake. Both print counts and times, never positions.
+0x2d on, take the first location record or stop at CAP seconds, switch 0x2d
+and 0x25 off, sleep until the next due time on a CLOCK_BOOTTIME_ALARM timer,
+which wakes a suspended watch. While the watch sleeps the hub holds its
+reports, so the cycle peeks: every PEEK seconds an alarm wakes it, a flush
+brings what the hub holds, and the watch sleeps again (--peek 0 waits on
+the socket instead, right only on USB). Between peeks and during the off
+time nothing here holds the watch awake. Both print counts and times, never positions.
 --accuracy M keeps the hub on until a location of M metres or better (or
 CAP); the default 0 keeps the first one, as the HAL does.
 
@@ -464,19 +466,46 @@ class Cycle:
 LOCK = "shd-flp-cycle"
 
 
+FLUSH_WAIT_S = 3.0  # awake after a peek's flush, for the held records and the flush-complete record
+
+
+def take(records: list[FlpFix | int], fix: FlpFix | None, accuracy: float) -> tuple[FlpFix | None, int, bool, bool]:
+    """Scan records in order: (best fix, records up to the stop, a fix good enough, flush complete seen)."""
+    n = 0
+    for r in records:
+        n += 1
+        if isinstance(r, FlpFix):
+            if fix is None or r.acc < fix.acc:
+                fix = r
+            if accuracy <= 0 or r.acc <= accuracy:
+                return fix, n, True, False
+        elif r == FLUSH_DONE:
+            return fix, n, False, True
+    return fix, n, False, False
+
+
 def flp_cycles(period: float, cap: float = 120.0, session_factory=FlpSession,
                timer: AlarmTimer | None = None, lock: bool = True,
-               accuracy: float = 0.0) -> Generator[Cycle, None, None]:
+               accuracy: float = 0.0, peek: float = 8.0) -> Generator[Cycle, None, None]:
     """Endless on/off cycles at PERIOD seconds: 0x2d on until a location or CAP, then off until the next due time.
+
+    While the watch sleeps the hub holds its reports (the kernel's `hwmcusleep`
+    drives the `ap_status` GPIO low at suspend) and wakes the watch only about
+    150 s after `0x2d` goes on (worn day 2026-12-08). So with PEEK > 0 the
+    cycle does not wait on the data socket: it sleeps PEEK seconds on the
+    alarm timer, wakes, flushes (the hub sends what it holds), reads until the
+    flush-complete record under a wake lock, and peeks again until a location
+    or CAP. CAP and the peeks run on CLOCK_BOOTTIME, suspend included. PEEK 0
+    waits on the socket, which is right only while the watch stays awake.
 
     ACCURACY 0 keeps the first location, as the HAL does; above 0 the hub
     stays on until a location reports that accuracy (m) or better, or CAP,
     and the cycle keeps the best one seen. The first location after a start
     is the roughest (60-70 m indoors 2026-12-08, against 12 m once running).
 
-    A timed wake lock covers the steps between the alarm and the hub's first
-    report, and between the fix and the timer being armed (the caller writes
-    the fix meanwhile); nothing is held while waiting for reports or off.
+    A timed wake lock covers the start, each peek's flush and read, and the
+    steps between the fix and the timer being armed (the caller writes the fix
+    meanwhile); nothing is held between peeks or while off.
     """
     timer = timer or AlarmTimer()
     due = boottime()
@@ -495,14 +524,21 @@ def flp_cycles(period: float, cap: float = 120.0, session_factory=FlpSession,
                     wake_unlock(LOCK)
                 done = False
                 while not done and (left := started + cap - boottime()) > 0:
-                    for r in s.read(min(left, 10.0)):
-                        records += 1
-                        if isinstance(r, FlpFix):
-                            if fix is None or r.acc < fix.acc:
-                                fix = r
-                            if accuracy <= 0 or r.acc <= accuracy:
-                                done = True
-                                break
+                    if peek <= 0:
+                        fix, n, done, _ = take(s.read(min(left, 10.0)), fix, accuracy)
+                        records += n
+                        continue
+                    timer.sleep(min(peek, left))
+                    if lock:
+                        wake_lock(LOCK, 10)
+                    s.flush()
+                    flushed = False
+                    deadline = boottime() + FLUSH_WAIT_S
+                    while not (done or flushed) and (wait := deadline - boottime()) > 0:
+                        fix, n, done, flushed = take(s.read(wait), fix, accuracy)
+                        records += n
+                    if lock and not done:
+                        wake_unlock(LOCK)
                 if lock:
                     wake_lock(LOCK, 10)
             finally:
@@ -546,10 +582,10 @@ def gps_summary(seconds: float, power_save: bool, print_nmea: bool) -> dict:
     return out
 
 
-def cycle_summary(period: float, cycles: int, cap: float, accuracy: float = 0.0) -> dict:
+def cycle_summary(period: float, cycles: int, cap: float, accuracy: float = 0.0, peek: float = 8.0) -> dict:
     out: list[dict] = []
     t0 = boottime()
-    gen = flp_cycles(period, cap, accuracy=accuracy)
+    gen = flp_cycles(period, cap, accuracy=accuracy, peek=peek)
     try:
         for c in gen:
             out.append({"at_s": round(c.started - t0, 1), "on_s": c.on_s, "records": c.records,
@@ -558,7 +594,7 @@ def cycle_summary(period: float, cycles: int, cap: float, accuracy: float = 0.0)
                 break
     finally:
         gen.close()
-    return {"period": period, "cap": cap, "accuracy": accuracy, "cycles": out, "elapsed_s": round(boottime() - t0, 1)}
+    return {"period": period, "cap": cap, "accuracy": accuracy, "peek": peek, "cycles": out, "elapsed_s": round(boottime() - t0, 1)}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -577,6 +613,8 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("--cycles", type=int, default=3)
     c.add_argument("--cap", type=float, default=120, help="longest on time without a fix, s (the HAL's: 120)")
     c.add_argument("--accuracy", type=float, default=0, help="stay on for a fix this good, m (0: the first, as the HAL)")
+    c.add_argument("--peek", type=float, default=8,
+                   help="wake and flush every PEEK s while on (the hub holds reports while the watch sleeps); 0: wait")
     c.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     if a.cmd == "gps":
@@ -584,7 +622,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "flp-batch":
         res = flp_batch(a.seconds)
     else:
-        res = cycle_summary(a.period, a.cycles, a.cap, a.accuracy)
+        res = cycle_summary(a.period, a.cycles, a.cap, a.accuracy, a.peek)
     if a.json:
         print(json.dumps(res))
     else:

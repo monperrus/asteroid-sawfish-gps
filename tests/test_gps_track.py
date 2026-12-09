@@ -236,7 +236,7 @@ def test_run_shd_writes_each_fix_and_logs_each_cycle(tmp_path: Path) -> None:
     fixes = [SimpleNamespace(utc_s=t, lat=0.001, lon=0.002, alt=10.0, acc=8.0), None]
     closed: list[bool] = []
 
-    def cycles(period: float, cap: float, accuracy: float):  # type: ignore[no-untyped-def]
+    def cycles(period: float, cap: float, accuracy: float, peek: float):  # type: ignore[no-untyped-def]
         try:
             for f in fixes:
                 yield SimpleNamespace(on_s=12.5 if f else cap, records=3, fix=f)
@@ -251,7 +251,7 @@ def test_run_shd_writes_each_fix_and_logs_each_cycle(tmp_path: Path) -> None:
     (log,) = tmp_path.glob("*.log")
     lines = [ln.split(" ", 1)[1] for ln in log.read_text().splitlines()]
     assert lines == [
-        "START backend=shd period=60 cap=120 accuracy=0 config=built-in",
+        "START backend=shd period=60 cap=120 accuracy=0 peek=8 config=built-in",
         "CYCLE on=12.5s records=3 fix=1 acc=8 written=1",
         "CYCLE on=120s records=3 fix=0",
         "STOP backend=shd",

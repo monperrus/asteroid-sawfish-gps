@@ -216,7 +216,7 @@ def test_flp_cycles_stop_at_the_first_fix_or_the_cap(monkeypatch: pytest.MonkeyP
     scripts = [[[sc.SV], [sc.SV, fix, sc.SV]], []]  # cycle 1: a fix; cycle 2: none until the cap
     log: list[str] = []
     timer = _FakeTimer()
-    gen = sc.flp_cycles(120, cap=30, session_factory=lambda: _FakeFlp(scripts.pop(0), log), timer=timer, lock=False)
+    gen = sc.flp_cycles(120, cap=30, session_factory=lambda: _FakeFlp(scripts.pop(0), log), timer=timer, lock=False, peek=0)
     c1 = next(gen)
     assert c1.fix == fix and c1.records == 3  # up to and including the fix
     c2 = next(gen)
@@ -224,6 +224,47 @@ def test_flp_cycles_stop_at_the_first_fix_or_the_cap(monkeypatch: pytest.MonkeyP
     gen.close()
     assert log == ["start", "off", "close"] * 2  # the hub is off before each cycle is handed over
     assert timer.sleeps == [120.0, -1]
+
+
+class _HoldingHub(_FakeFlp):
+    """The hub while the watch sleeps: it holds every record until a flush (2026-12-08, `ap_status` low)."""
+
+    def __init__(self, fix_at: float | None, log: list[str]) -> None:
+        super().__init__([], log)
+        self.t0, self.fix_at, self.flushed = _FakeFlp.clock[0], fix_at, False
+
+    def flush(self) -> bool:
+        self.log.append(f"flush@{_FakeFlp.clock[0] - self.t0:g}")
+        self.flushed = True
+        return True
+
+    def read(self, timeout: float) -> list[object]:
+        if not self.flushed:
+            _FakeFlp.clock[0] += timeout
+            return []
+        self.flushed = False
+        held: list[object] = [sc.SV]
+        if self.fix_at is not None and _FakeFlp.clock[0] - self.t0 >= self.fix_at:
+            held.append(sc.FlpFix(1, 0.0, 0.0, 0.0, 9.0, 0.0, 0.0))
+        return [*held, sc.FLUSH_DONE]
+
+
+def test_flp_cycles_peek_flushes_what_the_hub_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    _FakeFlp.clock = [1000.0]
+    monkeypatch.setattr(sc, "boottime", lambda: _FakeFlp.clock[0])
+    hubs = [(10.0,), (None,)]  # cycle 1: a location from 10 s on; cycle 2: none
+    log: list[str] = []
+    timer = _FakeTimer()
+    gen = sc.flp_cycles(120, cap=30, session_factory=lambda: _HoldingHub(*hubs.pop(0), log), timer=timer,
+                        lock=False, peek=8)
+    c1 = next(gen)
+    assert c1.fix is not None and c1.on_s == 16  # the second peek, not the hub's own wake at ~150 s
+    c2 = next(gen)
+    assert c2.fix is None and c2.on_s == 30  # the cap counts suspended time
+    gen.close()
+    assert log == ["start", "flush@8", "flush@16", "off", "close",
+                   "start", "flush@8", "flush@16", "flush@24", "flush@30", "off", "close"]
+    assert timer.sleeps == [8.0, 8.0, 104.0, 8.0, 8.0, 8.0, 6.0, -1]  # closed before the second off time
 
 
 def test_flp_session_against_a_fake_shd(tmp_path: Path) -> None:
@@ -254,7 +295,7 @@ def test_flp_cycles_accuracy_target_keeps_the_best_fix(monkeypatch: pytest.Monke
     scripts = [[[rough], [better], [good]], [[rough, better]]]
     log: list[str] = []
     gen = sc.flp_cycles(120, cap=30, session_factory=lambda: _FakeFlp(scripts.pop(0), log),
-                        timer=_FakeTimer(), lock=False, accuracy=15)
+                        timer=_FakeTimer(), lock=False, accuracy=15, peek=0)
     assert next(gen).fix == good
     assert next(gen).fix == better  # the target never came: the best one by the cap
     gen.close()

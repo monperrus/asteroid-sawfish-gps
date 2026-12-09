@@ -2,10 +2,10 @@
 """All-day GPS recorder: FLP batches, optional receiver power save, one GPX file per day (root, on the watch).
 
     gps-track.py [--config FILE] [--period S] [--collect S] [--dir DIR] [--mode onoff|cyclic|none]
-                 [--backend hal|shd] [--cap S] [--accuracy M]
+                 [--backend hal|shd] [--cap S] [--accuracy M] [--peek S]
 
 Settings: /etc/gps-track.conf (or --config FILE), one `key = value` per line
-for period, collect, mode, dir, backend, cap, accuracy, `#` comments; flags override it, and without
+for period, collect, mode, dir, backend, cap, accuracy, peek, `#` comments; flags override it, and without
 the file the built-in defaults apply. A key or value it does not know is an
 error (exit 2), so a typo never runs silently with the defaults.
 
@@ -68,7 +68,7 @@ from pathlib import Path
 
 PROBE = "/home/ceres/.local/bin/flp-probe"
 CONFIG = Path("/etc/gps-track.conf")
-CONFIG_KEYS = ("period", "collect", "mode", "dir", "backend", "cap", "accuracy")
+CONFIG_KEYS = ("period", "collect", "mode", "dir", "backend", "cap", "accuracy", "peek")
 HUB_CLOCK_TOLERANCE_S = 3600
 WAKE_UNLOCK = "/sys/power/wake_unlock"
 PROBE_LOCK = "flp-track"  # flp-probe's 30 s timed wakelock at START and at each collection
@@ -290,6 +290,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="--backend shd: longest on time without a fix, s (default 120, the HAL's)")
     ap.add_argument("--accuracy", type=float, default=0,
                     help="--backend shd: stay on for a fix this good, m (default 0: the first fix, as the HAL)")
+    ap.add_argument("--peek", type=float, default=8,
+                    help="--backend shd: while on, wake and flush the hub every PEEK s (default 8; 0: wait on the socket)")
     ap.add_argument("--probe", default=PROBE)
     first, _ = ap.parse_known_args(argv)
     if first.config.exists():
@@ -339,13 +341,13 @@ def fix_from_flp(f, now: float) -> tuple[Fix, str]:  # f: shd_client.FlpFix
 
 def run_shd(a: argparse.Namespace, rec: Recorder, run_log: RunLog, config: str, client=None) -> int:
     sc = client or load_shd_client(Path(__file__).resolve().parent)
-    run_log(f"START backend=shd period={a.period:g} cap={a.cap:g} accuracy={a.accuracy:g} config={config}")
+    run_log(f"START backend=shd period={a.period:g} cap={a.cap:g} accuracy={a.accuracy:g} peek={a.peek:g} config={config}")
 
     def on_term(*_: object) -> None:
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, on_term)
-    cycles = sc.flp_cycles(a.period, a.cap, accuracy=a.accuracy)
+    cycles = sc.flp_cycles(a.period, a.cap, accuracy=a.accuracy, peek=a.peek)
     try:
         for c in cycles:
             if c.fix is None:
