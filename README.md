@@ -616,6 +616,26 @@ Install (root on the watch): `flp-probe` and `gps-track.py` in
 `/etc/gps-track.conf`; then `systemctl enable --now gps-track`. It stops
 `gps-nmea-daemon` (`Conflicts=`).
 
+### Peeks: seeing the fix while the watch sleeps (2026-12-09, 30 min off USB)
+
+`shd_client.py flp-cycle --peek 8` (the default in `gps-track --backend
+shd`): while the FLP is on, the cycle sleeps 8 s on its
+`CLOCK_BOOTTIME_ALARM` timer, wakes, flushes the hub and reads to the
+flush-complete under a wake lock, and repeats until a fix or the cap. A
+wake lock through the whole on phase was rejected: about 60 mA awake for
+about 8 s per 120 s, about 4 mA. Off USB, 15 cycles at period 120, cap 120,
+on a desk at night, Bluetooth on:
+- On time per cycle: median **18.1 s** (151 s without peeks); most fixes
+  come at the second peek. 13 of 15 cycles with a fix, accuracy 32–86 m.
+- Wakes: one alarm every 9 s while on, 2–4 per cycle; no hub-only wake
+  about 150 s after a start.
+- Two cycles ran to the cap (the cold start, and one with no fix); each
+  made the next slot skip, as cap = period leaves the next due time
+  already past.
+- After the last peek of nearly every cycle, a Bluetooth host wake about
+  2.5 s later (54 of the 81 s awake), cause not found.
+- Drain about 17 mA (9 mAh in 32 min, indicative only).
+
 ## Tools
 
 All run on the watch as root, except `decode-shd-capture.py` (host, needs
